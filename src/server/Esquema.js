@@ -3,8 +3,8 @@
  * Para evolucionar: agregar columnas AL FINAL (o tablas) y subir VERSION_ESQUEMA.
  * asegurarEsquema_ aplica los agregados sin tocar los datos existentes.
  */
-const VERSION_APP = '0.2.0';
-const VERSION_ESQUEMA = 1;
+const VERSION_APP = '0.3.0';
+const VERSION_ESQUEMA = 2;
 
 const TABLAS_COMUNES = {
   Operaciones: ['opId', 'accion', 'usuarioId', 'huella', 'resultado', 'fechaHora'],
@@ -44,11 +44,17 @@ const TABLAS_EMPRESA = Object.assign({
     'sincError', 'opId'],
   VentasDetalle: ['detalleId', 'ventaId', 'linea', 'productoId', 'sku', 'productoNombre', 'presentacionId',
     'presentacionNombre', 'factor', 'cantidad', 'cantidadBase', 'precioBase', 'descuentoTipo', 'descuentoValor',
-    'descuentoLinea', 'descuentoGlobal', 'neto', 'precioFinal', 'costoUnitario'],
+    'descuentoLinea', 'descuentoGlobal', 'neto', 'precioFinal', 'costoUnitario',
+    'promocionId', 'descuentoNombre'],
+  Promociones: ['promocionId', 'nombre', 'tipo', 'productoId', 'presentacionId', 'cantidadMinima', 'porcentaje', 'componentes',
+    'precioCombo', 'desde', 'hasta', 'estado', 'version', 'creadoEn', 'modificadoEn'],
+  PreciosCliente: ['precioClienteId', 'clienteId', 'productoId', 'presentacionId', 'precio', 'estado', 'creadoEn', 'modificadoEn'],
   Cobros: ['cobroId', 'numero', 'fecha', 'fechaHora', 'clienteId', 'total', 'observaciones', 'usuarioId', 'estado',
     'anuladaEn', 'anuladaPor', 'anulacionMotivo', 'opId'],
   Pagos: ['pagoId', 'refTipo', 'refId', 'medioId', 'importe', 'fecha', 'fechaHora'],
   MovDinero: ['movDineroId', 'fecha', 'fechaHora', 'medioId', 'tipo', 'importe', 'refTipo', 'refId', 'detalle',
+    'usuarioId', 'opId'],
+  Arqueos: ['arqueoId', 'fecha', 'fechaHora', 'medioId', 'esperado', 'contado', 'diferencia', 'ajustado', 'observaciones',
     'usuarioId', 'opId'],
   Gastos: ['gastoId', 'fecha', 'fechaHora', 'categoriaId', 'concepto', 'importe', 'medioId', 'observaciones',
     'usuarioId', 'estado', 'anuladaEn', 'anuladaPor', 'anulacionMotivo', 'opId'],
@@ -63,7 +69,7 @@ function configInicial_(nombreEmpresa) {
     empresa: { nombreComercial: nombreEmpresa, telefono: '', email: '', direccion: '' },
     marca: { colorPrimario: '#17494d', colorSecundario: '#b4552d', logo: '' },
     regional: { moneda: 'ARS', zonaHoraria: 'America/Argentina/Buenos_Aires' },
-    ventas: { descuentoMaxPorc: 0 },
+    ventas: { descuentoMaxPorc: 0, globalSobrePromociones: false },
     canales: lista([['mostrador', 'Mostrador'], ['whatsapp', 'WhatsApp']]),
     mediosPago: lista([['efectivo', 'Efectivo'], ['transferencia', 'Transferencia bancaria'], ['debito', 'Tarjeta de débito'],
       ['credito', 'Tarjeta de crédito'], ['mercadopago', 'Mercado Pago']]),

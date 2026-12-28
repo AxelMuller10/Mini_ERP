@@ -124,7 +124,7 @@ function crear() {
           evaluate() {
             let html = fs.readFileSync(path.join(RAIZ, f + '.html'), 'utf8')
               .replace(/<\?!= incluir_\('([^']+)'\); \?>/g, (_, x) => fs.readFileSync(path.join(RAIZ, x + '.html'), 'utf8'))
-              .replace(/<\?!= inicio \?>/g, () => t.inicio);
+              .replace(/<\?!= inicio \?>/g, () => t.inicio).replace(/<\?!= calculo \?>/g, () => t.calculo);
             const salida = { setTitle: () => salida, addMetaTag: () => salida, getContent: () => html };
             return salida;
           }

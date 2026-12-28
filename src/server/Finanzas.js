@@ -5,6 +5,9 @@ function accionesFinanzas_() {
   const e = { escribe: true };
   return {
     'caja.movimientos': { ambito: 'empresa', permiso: 'caja.ver', fn: listarCaja_ },
+    'caja.mover': { ambito: 'empresa', permiso: 'caja.operar', escribe: true, fn: moverCaja_ },
+    'caja.arquear': { ambito: 'empresa', permiso: 'caja.operar', escribe: true, fn: arquearCaja_ },
+    'caja.arqueos': { ambito: 'empresa', permiso: 'caja.ver', fn: listarArqueos_ },
     'gastos.listar': Object.assign({}, g, { fn: (c, d) => listarEgresos_(c, d, 'Gastos') }),
     'gastos.registrar': Object.assign({}, g, e, { fn: registrarGasto_ }),
     'gastos.anular': Object.assign({}, g, e, { fn: (c, d) => anularEgreso_(c, d, 'Gastos', 'GASTO') }),
@@ -51,8 +54,7 @@ function revertirDinero_(ctx, refTipo, refId) {
 function listarCaja_(ctx, datos) {
   const medios = nombresLista_(ctx, 'mediosPago');
   const usuarios = mapaUsuarios_(ctx);
-  const saldos = {};
-  ctx.db.filas('MovDinero').forEach((m) => { saldos[m.medioId] = (saldos[m.medioId] || 0) + cent_(m.importe); });
+  const saldos = saldosCaja_(ctx);
   const filas = filtrarFechas_(ctx.db.filas('MovDinero'), datos).filter((m) => !datos.medioId || m.medioId === datos.medioId).reverse();
   const r = paginar_(filas, datos);
   // El detalle de un retiro solo lo ve quien gestiona retiros.
@@ -60,7 +62,73 @@ function listarCaja_(ctx, datos) {
   r.filas = r.filas.map((m) => Object.assign({}, m, {
     medio: medios[m.medioId], usuario: usuarios[m.usuarioId] || '', detalle: m.refTipo === 'RETIRO' && !verRetiros ? null : m.detalle
   }));
-  r.saldos = ctx.config.mediosPago.filter((x) => x.activo || saldos[x.id]).map((x) => ({ medio: x.nombre, saldo: pesos_(saldos[x.id] || 0) }));
+  r.saldos = ctx.config.mediosPago.filter((x) => x.activo || saldos[x.id]).map((x) => ({ medioId: x.id, medio: x.nombre, saldo: pesos_(saldos[x.id] || 0) }));
+  return r;
+}
+
+/** Saldo por medio, en centavos. */
+function saldosCaja_(ctx) {
+  const saldos = {};
+  ctx.db.filas('MovDinero').forEach((m) => { saldos[m.medioId] = (saldos[m.medioId] || 0) + cent_(m.importe); });
+  return saldos;
+}
+
+/** Saldo inicial (una vez por medio), aporte de los socios o pase entre medios (depósito, acreditación de tarjeta). */
+function moverCaja_(ctx, datos) {
+  const tipo = uno_(datos.tipo, ['SALDO_INICIAL', 'APORTE', 'PASE'], 'Tipo');
+  const medio = elegir_(ctx, 'mediosPago', datos.medioId, 'Medio');
+  const importe = importe_(datos.importe, 'Importe');
+  const detalle = texto_(datos.detalle, 'Detalle');
+  const id = nuevoId_('mca');
+  if (tipo === 'SALDO_INICIAL' && ctx.db.filas('MovDinero').some((m) => m.medioId === medio.id && m.tipo === 'SALDO_INICIAL')) {
+    throw new ErrorApp('DUPLICADO', medio.nombre + ' ya tiene saldo inicial. Para corregirlo hacé un arqueo.');
+  }
+  if (tipo === 'PASE') {
+    const destino = elegir_(ctx, 'mediosPago', datos.destinoId, 'Destino');
+    if (destino.id === medio.id) fallo_('Elegí dos medios distintos.');
+    moverDinero_(ctx, medio.id, 'PASE', -importe, 'CAJA', id, 'A ' + destino.nombre + (detalle ? ': ' + detalle : ''));
+    moverDinero_(ctx, destino.id, 'PASE', importe, 'CAJA', id, 'Desde ' + medio.nombre + (detalle ? ': ' + detalle : ''));
+  } else {
+    moverDinero_(ctx, medio.id, tipo, importe, 'CAJA', id, detalle);
+  }
+  ctx.tx.auditar('CAJA_' + tipo, 'Caja', id, null, { medioId: medio.id, destinoId: tipo === 'PASE' ? datos.destinoId : null, importe, detalle });
+  return { id };
+}
+
+/** Compara lo contado con lo esperado. Con "ajustar", un movimiento lleva el saldo a lo contado; si no, solo queda registrada la diferencia. */
+function arquearCaja_(ctx, datos) {
+  const saldos = saldosCaja_(ctx);
+  const observaciones = texto_(datos.observaciones, 'Observaciones', { max: 500 });
+  const vistos = {};
+  const items = lista_(datos.items, 'Medios', 30).map((it) => {
+    const medio = ctx.config.mediosPago.find((m) => m.id === objeto_(it, 'Medio').medioId) || fallo_('Medio inexistente.');
+    if (vistos[medio.id]) fallo_('Medio repetido.');
+    vistos[medio.id] = true;
+    const contado = numero_(it.contado, 'Saldo real de ' + medio.nombre, { obligatorio: true, min: -1e11 });
+    const esperado = pesos_(saldos[medio.id] || 0);
+    if (it.esperadoVisto !== esperado) throw new ErrorApp('CONFLICTO', 'Hubo movimientos en ' + medio.nombre + ' mientras contabas. Volvé a abrir el arqueo.');
+    return { medio, contado, esperado, diferencia: pesos_(cent_(contado) - cent_(esperado)) };
+  });
+  if (!items.length) fallo_('Ingresá al menos un saldo.');
+  const ajustar = datos.ajustar === true;
+  if (ajustar && !observaciones && items.some((x) => x.diferencia)) fallo_('Explicá el motivo del ajuste en Observaciones.');
+  items.forEach((x) => {
+    const arqueoId = nuevoId_('arq');
+    ctx.tx.insertar('Arqueos', {
+      arqueoId, fecha: ctx.hoy, fechaHora: ctx.ahora, medioId: x.medio.id, esperado: x.esperado, contado: x.contado, diferencia: x.diferencia,
+      ajustado: ajustar && x.diferencia !== 0, observaciones, usuarioId: ctx.usuario.usuarioId, opId: ctx.tx.meta.opId
+    });
+    if (ajustar && x.diferencia) moverDinero_(ctx, x.medio.id, 'AJUSTE_ARQUEO', x.diferencia, 'ARQUEO', arqueoId, observaciones);
+    ctx.tx.auditar('ARQUEO_REGISTRADO', 'Arqueo', arqueoId, { saldo: x.esperado }, { contado: x.contado, diferencia: x.diferencia, ajustado: ajustar }, observaciones);
+  });
+  return { diferencias: items.map((x) => ({ medio: x.medio.nombre, diferencia: x.diferencia })) };
+}
+
+function listarArqueos_(ctx, datos) {
+  const medios = nombresLista_(ctx, 'mediosPago');
+  const usuarios = mapaUsuarios_(ctx);
+  const r = paginar_(filtrarFechas_(ctx.db.filas('Arqueos'), datos).reverse(), datos);
+  r.filas = r.filas.map((a) => Object.assign({}, a, { medio: medios[a.medioId], usuario: usuarios[a.usuarioId] || '' }));
   return r;
 }
 

@@ -23,6 +23,7 @@ function catalogo_(ctx) {
   const verCostos = ctx.puede('costos.ver');
   return {
     categorias: ctx.db.filas('Categorias'),
+    promociones: ctx.db.filas('Promociones').filter((p) => promocionVigente_(ctx, p)).map(promocionPublica_),
     productos: ctx.db.filas('Productos').map((p) => {
       const s = ctx.db.porId('Stock', p.productoId);
       const r = Object.assign({}, p, {

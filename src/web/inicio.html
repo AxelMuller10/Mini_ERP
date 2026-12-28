@@ -13,6 +13,8 @@ const VISTAS = {
   configuracion: { t: 'Configuración', permiso: ['config.administrar'], fn: vistaConfiguracion },
   auditoria: { t: 'Auditoría', permiso: ['auditoria.ver'], fn: vistaAuditoria },
   plataforma: { t: 'Plataforma', plataforma: true, fn: vistaPlataforma },
+  promociones: { oculta: true, padre: 'productos', permiso: ['promociones.editar', 'productos.ver'], fn: vistaPromociones },
+  arqueos: { oculta: true, padre: 'caja', permiso: ['caja.ver'], fn: vistaArqueos },
   importar: { oculta: true, padre: 'productos', permiso: ['productos.editar'], fn: vistaImportar },
   recuento: { oculta: true, padre: 'productos', permiso: ['stock.ajustar'], fn: vistaRecuento },
   movimientos: { oculta: true, padre: 'productos', permiso: ['productos.ver'], fn: vistaMovimientos }

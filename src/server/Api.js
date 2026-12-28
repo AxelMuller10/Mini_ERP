@@ -12,6 +12,8 @@ function doGet(e) {
   }
   const plantilla = HtmlService.createTemplateFromFile('web/index');
   plantilla.inicio = JSON.stringify(inicio).replace(/</g, '\\u003c');
+  // El navegador usa exactamente el mismo cálculo que el servidor, tomado de su código fuente.
+  plantilla.calculo = [redondear_, cent_, pesos_, repartir_, calcularVenta_].map(String).join('\n');
   return plantilla.evaluate().setTitle('Gestión comercial')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
@@ -45,7 +47,7 @@ function acciones_() {
     'ingreso.canjear': { ambito: 'publico', fn: (c, d) => canjearTicket_(d) },
     'ingreso.salir': { ambito: 'publico', fn: (c) => cerrarSesion_(c.token) },
     'contexto': { ambito: 'usuario', fn: contexto_ }
-  }, accionesAdministracion_(), accionesProductos_(), accionesClientes_(), accionesVentas_(), accionesFinanzas_());
+  }, accionesAdministracion_(), accionesProductos_(), accionesPromociones_(), accionesClientes_(), accionesVentas_(), accionesFinanzas_());
 }
 
 function ejecutar_(peticion) {

@@ -1,7 +1,7 @@
 {
   "name": "mini-erp",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Gestión comercial multiempresa sobre Google Apps Script y Sheets",
   "scripts": {
     "test": "node --test test/*.test.js",

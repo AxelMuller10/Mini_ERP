@@ -45,7 +45,10 @@ Para soporte completo: publicar `src/web` en un hosting estático (por ejemplo F
 ## Reglas de negocio
 
 - **Precio:** siempre del maestro, leído en el servidor. Si el total que vio el vendedor ya no coincide, se rechaza y se recargan los precios. Las ventas guardan precio, descuento y costo propios.
-- **Descuentos:** uno por línea (porcentaje o importe) y luego uno global, repartido en proporción al neto de cada línea con suma exacta al centavo. El tope configurado se aplica al descuento combinado de cada línea.
+- **Descuentos:** uno por línea (porcentaje o importe) y luego uno global, repartido en proporción al neto de cada línea con suma exacta al centavo. El tope se mide sobre lo que decide el vendedor (manual más parte del global), no sobre las promociones.
+- **Promociones:** cada línea lleva un solo beneficio. Gana el más conveniente entre precio especial y promociones vigentes; un descuento manual lo reemplaza. El global no alcanza a esas líneas, salvo que se active en Configuración. Un combo reparte su descuento entre los componentes, así el margen por producto sigue siendo correcto. Si sueltos costaran menos que el combo, se cobra lo menor.
+- **Mismo cálculo en pantalla y servidor:** la página recibe el código de `calcularVenta_`; no hay dos versiones que puedan diferir.
+- **Arqueo:** compara por medio, sin mezclar efectivo con banco. Si hubo movimientos mientras se contaba, pide repetir. El ajuste es opcional, con motivo, y no cuenta como gasto.
 - **Stock:** "disponible" es el teórico, porque no hay reservas. Vender sin stock avisa y no bloquea.
 - **Crédito:** solo a clientes registrados. Superar el límite avisa y no bloquea.
 - **Anulaciones:** no borran; generan los movimientos opuestos, con la fecha del día en que se anula, y se admiten una sola vez. Si la venta a cuenta ya se había cobrado, queda saldo a favor.
@@ -67,7 +70,6 @@ El esquema crece agregando hojas o columnas al final, sin migrar datos.
 | Fase | Hojas a sumar |
 |---|---|
 | 3 | Proveedores, ProductosProveedor, Compras, ComprasDetalle, Recepciones, RecepcionesDetalle, CostosAdicionales, Lotes, Sugerencias |
-| 2, pendiente | Promociones, PreciosCliente, Arqueos |
 | 5 | Respaldos, Integraciones, IntegracionErrores |
 
 **Facturación externa:** `Ventas` ya reserva identificador externo, sistema, estado, fecha y error de sincronización; hoy nada los usa. Para conectarla falta saber: condición fiscal y punto de venta, sistema elegido y documentación de su API, credenciales y ambiente de prueba, y cuál de los dos sistemas origina la venta.

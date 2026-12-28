@@ -1,9 +1,11 @@
 /**
  * Ventas. Reglas de precio:
  *  1. El precio base sale siempre del maestro en el servidor (presentación con precio propio, o precio base × equivalencia).
- *  2. Cada línea admite un solo descuento (porcentaje o importe).
- *  3. Luego se aplica un descuento global porcentual, repartido entre líneas en proporción a su neto; la suma es exacta al centavo.
- *  4. El descuento total de cada línea contra su precio base no puede superar el máximo configurado sin permiso especial.
+ *  2. Cada línea lleva UN solo beneficio. Si el vendedor carga un descuento manual, ese reemplaza al automático. Si no, se aplica
+ *     el más conveniente para el cliente entre su precio especial y las promociones vigentes. Nunca se suman.
+ *  3. Un combo es una línea propia: sus componentes no reciben otros beneficios.
+ *  4. El descuento global porcentual se aplica al final. Por defecto alcanza solo a las líneas sin beneficio automático ni combo.
+ *  5. El máximo sin permiso especial se controla sobre lo que decide el vendedor: descuento manual más parte del global.
  */
 function accionesVentas_() {
   return {
@@ -21,32 +23,99 @@ function pedirConfirmacion_(datos, avisos) {
   if (faltan.length) throw new ErrorApp('REQUIERE_CONFIRMACION', faltan.map((a) => a.mensaje).join('\n'), faltan);
 }
 
-function calcularLineas_(ctx, items, globalPorc) {
-  const lineas = lista_(items, 'Productos', 100).map((it) => {
-    const p = ctx.db.porId('Productos', objeto_(it, 'Línea').productoId);
+/**
+ * Cálculo puro, en centavos, compartido con el navegador (ver doGet): no debe usar nada de Apps Script ni del contexto.
+ * v.lineas: { precio, cantidad, manual: {tipo, valor}|null, especial: precio|null, promos: [], combo: índice|null }
+ * v.combos: [precio total del combo por la cantidad vendida]
+ */
+function calcularVenta_(v) {
+  const importe = (precio, cantidad) => Math.round(redondear_(cent_(precio) * cantidad, 4));
+  const lineas = v.lineas.map((l) => {
+    const r = { bruto: importe(l.precio, l.cantidad), dto: 0, tipo: null, valor: null, promocionId: null, nombre: null, global: 0 };
+    if (l.combo !== null) return Object.assign(r, { tipo: 'COMBO' });
+    if (l.manual) {
+      r.tipo = l.manual.tipo;
+      r.valor = l.manual.valor;
+      r.dto = r.tipo === 'PORCENTAJE' ? Math.round((r.bruto * r.valor) / 100) : cent_(r.valor);
+      return r;
+    }
+    const opciones = l.promos.map((p) => {
+      let d = 0;
+      if (p.tipo === 'CANTIDAD' && l.cantidad >= p.cantidadMinima) d = Math.round((r.bruto * p.porcentaje) / 100);
+      if (p.tipo === 'SEGUNDA_UNIDAD') d = Math.round((importe(l.precio, Math.floor(l.cantidad / 2)) * p.porcentaje) / 100);
+      return { tipo: 'PROMOCION', dto: d, valor: p.porcentaje, promocionId: p.promocionId, nombre: p.nombre };
+    });
+    if (l.especial !== null) opciones.unshift({ tipo: 'PRECIO_CLIENTE', dto: r.bruto - importe(l.especial, l.cantidad), valor: l.especial, promocionId: null, nombre: 'Precio especial' });
+    const mejor = opciones.reduce((a, b) => (b.dto > a.dto ? b : a), { dto: 0 });
+    return Object.assign(r, mejor);
+  });
+  v.combos.forEach((total, c) => {
+    const suyas = lineas.filter((_, i) => v.lineas[i].combo === c);
+    const suma = suyas.reduce((a, l) => a + l.bruto, 0);
+    // Si los productos bajaron y sueltos cuestan menos que el combo, se cobra lo menor.
+    repartir_(Math.max(0, suma - cent_(total)), suyas.map((l) => l.bruto)).forEach((d, i) => { suyas[i].dto = d; });
+  });
+  const automatico = (l) => ['COMBO', 'PROMOCION', 'PRECIO_CLIENTE'].indexOf(l.tipo) >= 0;
+  const alcance = lineas.map((l) => (automatico(l) && !v.globalSobrePromociones ? 0 : l.bruto - l.dto));
+  const global = Math.round((alcance.reduce((a, b) => a + b, 0) * v.globalPorc) / 100);
+  repartir_(global, alcance).forEach((g, i) => { lineas[i].global = g; });
+  lineas.forEach((l) => { l.neto = l.bruto - l.dto - l.global; l.manual = (automatico(l) ? 0 : l.dto) + l.global; });
+  const suma = (k) => lineas.reduce((a, l) => a + l[k], 0);
+  return { lineas, bruto: suma('bruto'), dto: suma('dto'), global: suma('global'), total: suma('neto') };
+}
+
+/** Convierte lo pedido en líneas con datos del maestro; expande los combos en sus componentes. */
+function prepararLineas_(ctx, items, clienteId) {
+  const lineas = [];
+  const combos = [];
+  const promos = ctx.db.filas('Promociones').filter((p) => promocionVigente_(ctx, p));
+  const especiales = clienteId ? ctx.db.filas('PreciosCliente').filter((x) => x.clienteId === clienteId && x.estado === 'ACTIVO') : [];
+  const agregar = (it, combo) => {
+    const p = ctx.db.porId('Productos', it.productoId);
     if (!p || p.estado !== 'ACTIVO') fallo_('Hay un producto inexistente o inactivo.');
     const pres = presentacionDe_(ctx, p, it.presentacionId);
     if (pres.precio === null) fallo_(p.nombre + ' no tiene precio cargado.');
-    const cantidad = numero_(it.cantidad, 'Cantidad de ' + p.nombre, { obligatorio: true, mayorQue: 0, decimales: 3, max: 1e6 });
-    const bruto = Math.round(redondear_(cent_(pres.precio) * cantidad, 4));
-    if (!bruto) fallo_('El importe de ' + p.nombre + ' es cero.');
-    let dto = 0;
-    const tipo = it.descuentoTipo ? uno_(it.descuentoTipo, ['PORCENTAJE', 'IMPORTE'], 'Tipo de descuento') : null;
-    const valor = tipo ? numero_(it.descuentoValor, 'Descuento de ' + p.nombre, { obligatorio: true, min: 0 }) : null;
-    if (tipo === 'PORCENTAJE') {
-      if (valor > 100) fallo_('El descuento de ' + p.nombre + ' supera el 100 %.');
-      dto = Math.round((bruto * valor) / 100);
-    } else if (tipo === 'IMPORTE') {
-      dto = cent_(valor);
-      if (dto > bruto) fallo_('El descuento de ' + p.nombre + ' supera su importe.');
+    const mismo = (x) => x.productoId === p.productoId && x.presentacionId === pres.presentacionId;
+    const especial = especiales.find(mismo);
+    lineas.push({
+      producto: p, pres, precio: pres.precio, cantidad: it.cantidad, cantidadBase: redondear_(it.cantidad * pres.factor, 3), combo, manual: it.manual || null,
+      especial: especial ? especial.precio : null, promos: promos.filter((x) => x.tipo !== 'COMBO' && mismo(x))
+    });
+  };
+  lista_(items, 'Productos', 100).forEach((it) => {
+    objeto_(it, 'Línea');
+    if (it.comboId) {
+      const c = promos.find((x) => x.promocionId === it.comboId && x.tipo === 'COMBO');
+      if (!c) fallo_('Un combo ya no está vigente.');
+      const veces = numero_(it.cantidad, 'Cantidad de ' + c.nombre, { obligatorio: true, mayorQue: 0, decimales: 0, max: 1e5 });
+      combos.push({ promocion: c, total: redondear_(c.precioCombo * veces, 2) });
+      JSON.parse(c.componentes).forEach((x) => agregar(Object.assign({}, x, { cantidad: redondear_(x.cantidad * veces, 3) }), combos.length - 1));
+      return;
     }
-    return { producto: p, pres, cantidad, cantidadBase: redondear_(cantidad * pres.factor, 3), bruto, tipo: dto ? tipo : null, valor: dto ? valor : null, dto };
+    const nombre = (ctx.db.porId('Productos', it.productoId) || {}).nombre || 'producto';
+    const cantidad = numero_(it.cantidad, 'Cantidad de ' + nombre, { obligatorio: true, mayorQue: 0, decimales: 3, max: 1e6 });
+    let manual = null;
+    if (it.descuentoTipo) {
+      const tipo = uno_(it.descuentoTipo, ['PORCENTAJE', 'IMPORTE'], 'Tipo de descuento');
+      const valor = numero_(it.descuentoValor, 'Descuento de ' + nombre, { obligatorio: true, min: 0, max: tipo === 'PORCENTAJE' ? 100 : undefined });
+      if (valor) manual = { tipo, valor };
+    }
+    agregar({ productoId: it.productoId, presentacionId: it.presentacionId, cantidad, manual }, null);
   });
   if (!lineas.length) fallo_('Agregá al menos un producto.');
-  const netos = lineas.map((l) => l.bruto - l.dto);
-  const global = Math.round((netos.reduce((a, b) => a + b, 0) * globalPorc) / 100);
-  repartir_(global, netos).forEach((g, i) => { lineas[i].global = g; lineas[i].neto = netos[i] - g; });
-  return lineas;
+  return { lineas, combos };
+}
+
+function calcularLineas_(ctx, items, globalPorc, clienteId) {
+  const { lineas, combos } = prepararLineas_(ctx, items, clienteId);
+  const r = calcularVenta_({ lineas, combos: combos.map((c) => c.total), globalPorc, globalSobrePromociones: ctx.config.ventas.globalSobrePromociones === true });
+  return lineas.map((l, i) => {
+    const c = r.lineas[i];
+    if (!c.bruto) fallo_('El importe de ' + l.producto.nombre + ' es cero.');
+    if (c.dto > c.bruto) fallo_('El descuento de ' + l.producto.nombre + ' supera su importe.');
+    if (l.combo !== null) { c.promocionId = combos[l.combo].promocion.promocionId; c.nombre = combos[l.combo].promocion.nombre; }
+    return Object.assign({ producto: l.producto, pres: l.pres, cantidad: l.cantidad, cantidadBase: l.cantidadBase }, c);
+  });
 }
 
 function confirmarVenta_(ctx, datos) {
@@ -58,18 +127,18 @@ function confirmarVenta_(ctx, datos) {
   if (entrega === 'REPARTO' && !direccion) fallo_('Indicá la dirección de entrega.');
 
   const globalPorc = numero_(datos.descuentoGlobalPorc, 'Descuento global', { min: 0, max: 100 }) || 0;
-  const lineas = calcularLineas_(ctx, datos.items, globalPorc);
+  const lineas = calcularLineas_(ctx, datos.items, globalPorc, cliente && cliente.clienteId);
   const suma = (k) => lineas.reduce((a, l) => a + l[k], 0);
   const total = suma('neto');
 
   // Se compara en centavos con un centavo de tolerancia por línea, por el redondeo del reparto.
   const max = ctx.config.ventas.descuentoMaxPorc;
-  const excede = lineas.some((l) => l.dto + l.global > Math.ceil((l.bruto * max) / 100) + (max ? 1 : 0));
+  const excede = lineas.some((l) => l.manual > Math.ceil((l.bruto * max) / 100) + (max ? 1 : 0));
   if (excede && !ctx.puede('ventas.descuentoExtra')) {
     throw new ErrorApp('DESCUENTO_NO_AUTORIZADO', 'El descuento supera el máximo permitido (' + max + ' %).');
   }
   if (datos.totalEsperado !== pesos_(total)) {
-    throw new ErrorApp('PRECIO_CAMBIADO', 'El total cambió a ' + moneda_(pesos_(total)) + ' porque se actualizaron precios. Revisá la venta.', { total: pesos_(total) });
+    throw new ErrorApp('PRECIO_CAMBIADO', 'El total cambió a ' + moneda_(pesos_(total)) + ' porque se actualizaron precios o promociones. Revisá la venta.', { total: pesos_(total) });
   }
 
   const pagos = validarPagos_(ctx, datos.pagos || []);
@@ -101,12 +170,13 @@ function confirmarVenta_(ctx, datos) {
   const numero = siguienteNumero_(ctx, 'venta');
   const nombre = ctx.membresia.nombre;
   const hayDescuento = suma('dto') + suma('global') > 0;
+  const hayManual = suma('manual') > 0;
   ctx.tx.insertar('Ventas', {
     ventaId, numero, fecha: ctx.hoy, fechaHora: ctx.ahora, usuarioId: ctx.usuario.usuarioId, usuarioNombre: nombre, canalId: canal.id,
     entrega, direccionEntrega: entrega === 'REPARTO' ? direccion : null, clienteId: cliente ? cliente.clienteId : null,
     clienteNombre: cliente ? cliente.nombre : texto_(datos.clienteNombre, 'Nombre del cliente', { max: 120 }) || 'Consumidor ocasional',
     bruto: pesos_(suma('bruto')), descuentoLineas: pesos_(suma('dto')), descuentoGlobalPorc: globalPorc, descuentoGlobal: pesos_(suma('global')),
-    total: pesos_(total), cobrado: pesos_(cobrado), pendiente: pesos_(pendiente), descuentoAutorizadoPor: hayDescuento ? ctx.usuario.usuarioId : null,
+    total: pesos_(total), cobrado: pesos_(cobrado), pendiente: pesos_(pendiente), descuentoAutorizadoPor: hayManual ? ctx.usuario.usuarioId : null,
     observaciones: texto_(datos.observaciones, 'Observaciones', { max: 500 }), estado: 'CONFIRMADA', sincEstado: 'NO_APLICA', opId: ctx.tx.meta.opId
   });
   lineas.forEach((l, i) => {
@@ -114,7 +184,8 @@ function confirmarVenta_(ctx, datos) {
       detalleId: nuevoId_('vde'), ventaId, linea: i + 1, productoId: l.producto.productoId, sku: l.producto.sku, productoNombre: l.producto.nombre,
       presentacionId: l.pres.presentacionId, presentacionNombre: l.pres.nombre, factor: l.pres.factor, cantidad: l.cantidad,
       cantidadBase: l.cantidadBase, precioBase: l.pres.precio, descuentoTipo: l.tipo, descuentoValor: l.valor, descuentoLinea: pesos_(l.dto),
-      descuentoGlobal: pesos_(l.global), neto: pesos_(l.neto), precioFinal: redondear_(pesos_(l.neto) / l.cantidad, 4), costoUnitario: l.producto.costo
+      descuentoGlobal: pesos_(l.global), neto: pesos_(l.neto), precioFinal: redondear_(pesos_(l.neto) / l.cantidad, 4), costoUnitario: l.producto.costo,
+      promocionId: l.promocionId, descuentoNombre: l.nombre
     });
     moverStock_(ctx, {
       producto: l.producto, tipo: 'VENTA', cantidad: -l.cantidad, unidad: l.pres.nombre, factor: l.pres.factor, cantidadBase: -l.cantidadBase,
@@ -128,7 +199,7 @@ function confirmarVenta_(ctx, datos) {
   });
   if (hayDescuento) {
     ctx.tx.auditar('DESCUENTO_APLICADO', 'Venta', ventaId, { bruto: pesos_(suma('bruto')) }, {
-      lineas: pesos_(suma('dto')), global: pesos_(suma('global')), porcentajeGlobal: globalPorc, fueraDeLimite: excede
+      lineas: pesos_(suma('dto')), manual: pesos_(suma('manual')), beneficios: lineas.map((l) => l.nombre).filter((n, i, t) => n && t.indexOf(n) === i), global: pesos_(suma('global')), porcentajeGlobal: globalPorc, fueraDeLimite: excede
     });
   }
   return { ventaId, numero, total: pesos_(total), cobrado: pesos_(cobrado), pendiente: pesos_(pendiente) };

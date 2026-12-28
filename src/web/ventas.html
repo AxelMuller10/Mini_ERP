@@ -1,10 +1,20 @@
 <script>
 /* Nueva venta, historial y comprobante interno. */
+function precioLista(p, presentacionId) {
+  if (!presentacionId) return p.precio;
+  const x = p.presentaciones.find((y) => y.presentacionId === presentacionId && y.estado === 'ACTIVO');
+  if (!x) return null;
+  return x.precio !== null ? x.precio : p.precio === null ? null : redondear(p.precio * x.factor, 2);
+}
+
 async function vistaVender(main) {
   const cat = await catalogo(true);
   const clientes = puede('clientes.ver') ? (await llamar('clientes.listar')).filter((c) => c.estado === 'ACTIVO') : [];
   const lineas = [];
   let pagoTocado = false;
+  let especiales = [];
+  const combos = cat.promociones.filter((p) => p.tipo === 'COMBO').map((c) => ({ ...c, partes: c.componentes.map((x) => ({ ...x, p: cat.productos.find((y) => y.productoId === x.productoId) })) }))
+    .filter((c) => c.partes.every((x) => x.p && x.p.estado === 'ACTIVO' && precioLista(x.p, x.presentacionId) !== null));
 
   const buscador = h('input', { type: 'search', placeholder: 'Nombre, SKU, marca o código de barras', 'aria-label': 'Buscar producto', autocomplete: 'off' });
   const resultados = h('div', { class: 'resultados' });
@@ -30,16 +40,29 @@ async function vistaVender(main) {
     c.direccionEntrega.i.placeholder = (cli && cli.direccion) || '';
   };
   datos.el.addEventListener('change', () => { ajustar(); recalcular(); });
+  let cargandoPrecios = 0;
+  datos.controles.clienteId.i.addEventListener('change', async () => {
+    const id = datos.controles.clienteId.i.value;
+    const mia = ++cargandoPrecios;
+    especiales = [];
+    recalcular();
+    if (id) {
+      try { const r = await llamar('precios.cliente', { clienteId: id }); if (mia === cargandoPrecios) especiales = r; } catch (e) { avisar('No se pudieron leer los precios especiales: ' + e.message, true); }
+    }
+    if (mia === cargandoPrecios) recalcular();
+  });
 
   const buscar = () => {
     const partes = normal(buscador.value).split(/\s+/).filter(Boolean);
     const l = cat.productos.filter((p) => p.estado === 'ACTIVO' && partes.every((x) => normal([p.nombre, p.sku, p.marca, p.codigoBarras].join(' ')).includes(x)));
     if (!cat.productos.length) return resultados.replaceChildren(h('div', { class: 'vacio' }, 'Todavía no hay productos cargados.', puede('productos.editar') ? h('div', {}, h('button', { class: 'boton', type: 'button', onclick: () => ir('productos') }, 'Cargar productos')) : null));
-    resultados.replaceChildren(...l.slice(0, 40).map((p) => {
+    const cb = combos.filter((c) => partes.every((x) => normal(c.nombre + ' combo').includes(x)));
+    resultados.replaceChildren(...cb.map((c) => h('button', { type: 'button', onclick: () => agregarCombo(c) }, h('b', {}, c.nombre), h('b', { class: 'num' }, dinero(c.precioCombo)),
+      h('span', { class: 'tenue chico' }, 'Combo: ' + c.partes.map((x) => numero(x.cantidad) + ' ' + x.p.nombre).join(' + ')))), ...l.slice(0, 40).map((p) => {
       const sinPrecio = p.precio === null && !p.presentaciones.some((x) => x.estado === 'ACTIVO' && x.precio !== null);
       return h('button', { type: 'button', disabled: sinPrecio, onclick: () => agregar(p) }, h('b', {}, p.nombre), h('b', { class: 'num' }, sinPrecio ? 'Sin precio' : dinero(p.precio)),
         h('span', { class: 'tenue chico' }, [p.marca, p.sku].filter(Boolean).join(' · ')), h('span', { class: 'chico ' + (p.stock <= 0 ? 'mal' : 'tenue') }, 'Stock ' + numero(p.stock)));
-    }), l.length > 40 ? h('p', { class: 'tenue chico' }, 'Hay ' + (l.length - 40) + ' más: afiná la búsqueda.') : '', !l.length ? h('div', { class: 'vacio' }, 'Ningún producto coincide.') : '');
+    }), l.length > 40 ? h('p', { class: 'tenue chico' }, 'Hay ' + (l.length - 40) + ' más: afiná la búsqueda.') : '', !l.length && !cb.length ? h('div', { class: 'vacio' }, 'Ningún producto coincide.') : '');
   };
   buscador.addEventListener('input', buscar);
   buscador.addEventListener('keydown', (e) => {
@@ -50,14 +73,17 @@ async function vistaVender(main) {
     buscador.value = ''; buscar();
   });
 
-  const precioDe = (l) => {
-    if (!l.presentacionId) return l.p.precio;
-    const x = l.p.presentaciones.find((y) => y.presentacionId === l.presentacionId);
-    return x.precio !== null ? x.precio : l.p.precio === null ? null : redondear(l.p.precio * x.factor, 2);
-  };
+  const precioDe = (l) => precioLista(l.p, l.presentacionId);
+  const factorDe = (p, presentacionId) => (presentacionId ? p.presentaciones.find((y) => y.presentacionId === presentacionId).factor : 1);
+
+  function agregarCombo(c) {
+    const ya = lineas.find((l) => l.combo === c);
+    if (ya) ya.cantidad = (ya.cantidad || 0) + 1; else lineas.push({ combo: c, cantidad: 1, tipo: '', valor: null });
+    pintarLineas();
+  }
 
   function agregar(p) {
-    const ya = lineas.find((l) => l.p === p && l.presentacionId === (p.precio === null ? l.presentacionId : null) && !l.tipo);
+    const ya = lineas.find((l) => !l.combo && l.p === p && l.presentacionId === (p.precio === null ? l.presentacionId : null) && !l.tipo);
     if (ya) ya.cantidad = (ya.cantidad || 0) + 1;
     else lineas.push({ p, presentacionId: p.precio === null ? p.presentaciones.find((x) => x.estado === 'ACTIVO' && x.precio !== null).presentacionId : null, cantidad: 1, tipo: '', valor: null });
     pintarLineas();
@@ -65,11 +91,17 @@ async function vistaVender(main) {
 
   function pintarLineas() {
     cajaLineas.replaceChildren(...(lineas.length ? lineas.map((l) => {
-      const unidad = E.config.unidades.find((u) => u.id === l.p.unidadBase);
-      const cant = h('input', { inputmode: 'decimal', value: escribirNumero(l.cantidad), 'aria-label': 'Cantidad de ' + l.p.nombre, autocomplete: 'off' });
+      const unidad = l.combo ? null : E.config.unidades.find((u) => u.id === l.p.unidadBase);
+      const cant = h('input', { inputmode: 'decimal', value: escribirNumero(l.cantidad), 'aria-label': 'Cantidad de ' + (l.combo || l.p).nombre, autocomplete: 'off' });
       cant.addEventListener('input', () => { l.cantidad = leerNumero(cant.value); recalcular(); });
       cant.addEventListener('blur', () => normalizarCampo(cant));
       const sumar = (n) => { l.cantidad = Math.max(1, redondear((l.cantidad || 0) + n, 3)); cant.value = escribirNumero(l.cantidad); recalcular(); };
+      l.neto = h('b', { class: 'num', style: 'flex:none' });
+      l.nota = h('span', { class: 'chico tenue' });
+      l.beneficio = h('span', { class: 'marca bien', hidden: true, style: 'white-space:normal;justify-self:start' });
+      const cantidad = h('div', { class: 'cantidad' }, h('button', { type: 'button', 'aria-label': 'Restar', onclick: () => sumar(-1) }, '−'), cant, h('button', { type: 'button', 'aria-label': 'Sumar', onclick: () => sumar(1) }, '+'));
+      const pie = h('div', { class: 'arriba' }, l.nota, h('button', { class: 'boton simple mal', type: 'button', style: 'margin-left:auto;min-height:32px;padding-block:0', onclick: () => { lineas.splice(lineas.indexOf(l), 1); pintarLineas(); } }, 'Quitar'));
+      if (l.combo) return h('div', { class: 'linea' }, h('div', { class: 'arriba' }, h('b', {}, l.combo.nombre), l.neto), h('div', { class: 'abajo' }, cantidad, h('span', { class: 'chico tenue' }, l.combo.partes.map((x) => numero(x.cantidad) + ' ' + x.p.nombre).join(' + '))), l.beneficio, pie);
       const pres = h('select', { 'aria-label': 'Presentación de ' + l.p.nombre }, l.p.precio !== null ? h('option', { value: '' }, unidad ? unidad.nombre : 'Unidad') : null,
         l.p.presentaciones.filter((x) => x.estado === 'ACTIVO' && (x.precio !== null || l.p.precio !== null)).map((x) => h('option', { value: x.presentacionId }, x.nombre)));
       pres.value = l.presentacionId || '';
@@ -80,32 +112,42 @@ async function vistaVender(main) {
       tipo.value = l.tipo;
       valor.hidden = !l.tipo;
       tipo.addEventListener('change', () => { l.tipo = tipo.value; valor.hidden = !l.tipo; if (l.tipo) valor.focus(); else { l.valor = null; valor.value = ''; } recalcular(); });
-      l.neto = h('b', { class: 'num', style: 'flex:none' });
-      l.nota = h('span', { class: 'chico tenue' });
       return h('div', { class: 'linea' },
         h('div', { class: 'arriba' }, h('b', {}, l.p.nombre), l.neto),
-        h('div', { class: 'abajo' }, h('div', { class: 'cantidad' }, h('button', { type: 'button', 'aria-label': 'Restar', onclick: () => sumar(-1) }, '−'), cant, h('button', { type: 'button', 'aria-label': 'Sumar', onclick: () => sumar(1) }, '+')), pres),
-        h('div', { class: 'descuento' }, tipo, valor),
-        h('div', { class: 'arriba' }, l.nota, h('button', { class: 'boton simple mal', type: 'button', style: 'margin-left:auto;min-height:32px;padding-block:0', onclick: () => { lineas.splice(lineas.indexOf(l), 1); pintarLineas(); } }, 'Quitar')));
+        h('div', { class: 'abajo' }, cantidad, pres),
+        h('div', { class: 'descuento' }, tipo, valor), l.beneficio, pie);
     }) : [h('div', { class: 'vacio' }, 'Buscá un producto y tocalo para agregarlo.')]));
     recalcular();
   }
 
-  /** Misma aritmética que el servidor; igual el servidor recalcula y rechaza si no coincide. */
+  /** Usa calcularVenta_, la misma función que ejecuta el servidor; igual el servidor recalcula y rechaza si no coincide. */
   function calcular() {
-    let bruto = 0, dto = 0, valido = lineas.length > 0;
+    let valido = lineas.length > 0;
+    const entrada = [], totalesCombo = [], duenos = [];
     for (const l of lineas) {
-      const b = Math.round(redondear(cent(precioDe(l)) * (l.cantidad || 0), 4));
-      if (!(l.cantidad > 0)) valido = false;
-      if (Number.isNaN(l.valor) || (l.tipo && l.valor === null)) valido = false;
-      const d = l.tipo === 'PORCENTAJE' ? Math.round((b * (l.valor || 0)) / 100) : l.tipo === 'IMPORTE' ? cent(l.valor || 0) : 0;
-      if (d > b || d < 0) valido = false;
-      l.b = b; l.d = d; bruto += b; dto += d;
+      const cantidad = l.cantidad > 0 ? l.cantidad : 0;
+      if (!cantidad || (l.combo && !Number.isInteger(cantidad)) || Number.isNaN(l.valor) || (l.tipo && l.valor === null) || l.valor < 0) valido = false;
+      if (l.combo) {
+        totalesCombo.push(redondear(l.combo.precioCombo * cantidad, 2));
+        for (const x of l.combo.partes) { entrada.push({ precio: precioLista(x.p, x.presentacionId), cantidad: redondear(x.cantidad * cantidad, 3), manual: null, especial: null, promos: [], combo: totalesCombo.length - 1 }); duenos.push(l); }
+      } else {
+        const mismo = (x) => x.productoId === l.p.productoId && x.presentacionId === l.presentacionId;
+        const esp = especiales.find(mismo);
+        entrada.push({ precio: precioDe(l), cantidad, manual: l.tipo && l.valor > 0 ? { tipo: l.tipo, valor: l.valor } : null, especial: esp ? esp.precio : null, promos: cat.promociones.filter((x) => x.tipo !== 'COMBO' && mismo(x)), combo: null });
+        duenos.push(l);
+      }
+      l.b = 0; l.d = 0; l.nombre = null; l.automatico = false;
     }
     const g = leerNumero(global.value) || 0;
     if (Number.isNaN(leerNumero(global.value)) || g < 0 || g > 100) valido = false;
-    const gl = Math.round(((bruto - dto) * g) / 100);
-    return { bruto, dto, global: gl, total: bruto - dto - gl, valido };
+    const r = calcularVenta_({ lineas: entrada, combos: totalesCombo, globalPorc: g, globalSobrePromociones: E.config.ventas.globalSobrePromociones === true });
+    r.lineas.forEach((x, i) => {
+      const l = duenos[i];
+      l.b += x.bruto; l.d += x.dto;
+      if (x.dto > x.bruto) valido = false;
+      if (l.combo) { l.nombre = 'Combo'; l.automatico = true; } else if (x.nombre) { l.nombre = x.nombre; l.automatico = true; }
+    });
+    return { bruto: r.bruto, dto: r.dto, global: r.global, total: r.total, valido };
   }
 
   function agregarPago(importe) {
@@ -121,12 +163,23 @@ async function vistaVender(main) {
   }
   const leerPagos = () => [...pagos.children].map((f) => ({ medioId: f.querySelector('select').value, importe: leerNumero(f.querySelector('input').value) }));
 
+  /** Unidades base de un producto en toda la venta, incluidos los combos. */
+  const pedido = (p) => lineas.reduce((a, l) => a + (l.combo ? l.combo.partes.filter((x) => x.p === p).reduce((b, x) => b + x.cantidad * (l.cantidad || 0) * factorDe(p, x.presentacionId), 0) : l.p === p ? (l.cantidad || 0) * factorDe(p, l.presentacionId) : 0), 0);
+
   function recalcular() {
     const c = calcular();
     lineas.forEach((l) => {
       l.neto.textContent = dinero((l.b - l.d) / 100);
+      l.beneficio.hidden = !(l.automatico && l.d > 0);
+      l.beneficio.textContent = (l.nombre || '') + ': ahorra ' + dinero(l.d / 100);
+      if (l.combo) {
+        const falta = l.combo.partes.filter((x) => pedido(x.p) > x.p.stock);
+        l.nota.textContent = dinero(l.combo.precioCombo) + ' cada uno' + (falta.length ? ' · no alcanza: ' + falta.map((x) => x.p.nombre).join(', ') : '');
+        l.nota.className = 'chico ' + (falta.length ? 'mal' : 'tenue');
+        return;
+      }
       const x = l.presentacionId && l.p.presentaciones.find((y) => y.presentacionId === l.presentacionId);
-      const falta = lineas.filter((o) => o.p === l.p).reduce((a, o) => { const y = o.presentacionId && o.p.presentaciones.find((z) => z.presentacionId === o.presentacionId); return a + (o.cantidad || 0) * (y ? y.factor : 1); }, 0) > l.p.stock;
+      const falta = pedido(l.p) > l.p.stock;
       l.nota.textContent = dinero(precioDe(l)) + (x ? ' · ' + numero(x.factor) + ' por ' + x.nombre : '') + ' · stock ' + numero(l.p.stock) + (falta ? ' (no alcanza)' : '');
       l.nota.className = 'chico ' + (falta ? 'mal' : 'tenue');
     });
@@ -137,7 +190,7 @@ async function vistaVender(main) {
     const cobrado = leerPagos().reduce((a, p) => a + cent(p.importe || 0), 0);
     const resta = c.total - cobrado;
     const f = (t, v, clase) => h('div', { class: clase }, h('span', {}, t), h('span', {}, v));
-    totales.replaceChildren(...[c.dto || c.global ? f('Subtotal', dinero(c.bruto / 100)) : '', c.dto ? f('Descuentos por producto', '− ' + dinero(c.dto / 100)) : '',
+    totales.replaceChildren(...[c.dto || c.global ? f('Subtotal', dinero(c.bruto / 100)) : '', c.dto ? f('Descuentos y promociones', '− ' + dinero(c.dto / 100)) : '',
       c.global ? f('Descuento global', '− ' + dinero(c.global / 100)) : '', f('Total', dinero(c.total / 100), 'total'),
       resta > 0 && lineas.length ? f('Queda a cuenta', dinero(resta / 100), 'mal') : '', resta < 0 ? f('Pagos de más', dinero(-resta / 100), 'mal') : ''].filter(Boolean));
     boton.disabled = !c.valido;
@@ -152,7 +205,7 @@ async function vistaVender(main) {
     const r = await escribir('ventas.confirmar', {
       ...d, observaciones: obs.value.trim() || null, clienteNombre: d.clienteId ? null : d.clienteNombre, direccionEntrega: d.entrega === 'REPARTO' ? d.direccionEntrega : null,
       descuentoGlobalPorc: leerNumero(global.value) || 0, totalEsperado: c.total / 100, pagos: pg.filter((p) => p.importe),
-      items: lineas.map((l) => ({ productoId: l.p.productoId, presentacionId: l.presentacionId, cantidad: l.cantidad, descuentoTipo: l.tipo || null, descuentoValor: l.tipo ? l.valor : null }))
+      items: lineas.map((l) => (l.combo ? { comboId: l.combo.promocionId, cantidad: l.cantidad } : { productoId: l.p.productoId, presentacionId: l.presentacionId, cantidad: l.cantidad, descuentoTipo: l.tipo || null, descuentoValor: l.tipo ? l.valor : null }))
     }, 'Venta por ' + dinero(c.total / 100)).catch((e) => {
       if (e.codigo === 'PRECIO_CAMBIADO') { avisar(e.message, true); ir('vender'); throw new ErrorServidor({ codigo: 'CANCELADO', mensaje: 'Se recargaron los precios: armá la venta de nuevo.' }); }
       throw e;
@@ -196,7 +249,7 @@ async function mostrarVenta(ventaId, luego = () => {}) {
     h('div', { class: 'leyenda' }, v.estado === 'ANULADA' ? 'VENTA ANULADA' : 'COMPROBANTE INTERNO · NO VÁLIDO COMO FACTURA'),
     h('p', {}, h('b', {}, 'Venta N.º ' + v.numero), ' · ' + fecha(v.fecha) + ' ' + hora(v.fechaHora) + ' · ' + v.canal, h('br'), 'Cliente: ' + v.clienteNombre, h('br'),
       v.entrega === 'REPARTO' ? 'Reparto a: ' + v.direccionEntrega : 'Retira el cliente', h('br'), 'Atendió: ' + v.usuarioNombre),
-    tabla([{ t: 'Producto', v: (d) => d.productoNombre }, { t: 'Cantidad', der: true, v: (d) => numero(d.cantidad) + ' ' + d.presentacionNombre }, { t: 'Precio', der: true, v: (d) => dinero(d.precioBase) },
+    tabla([{ t: 'Producto', v: (d) => [d.productoNombre, d.descuentoNombre ? h('span', { class: 'chico tenue' }, ' (' + d.descuentoNombre + ')') : ''] }, { t: 'Cantidad', der: true, v: (d) => numero(d.cantidad) + ' ' + d.presentacionNombre }, { t: 'Precio', der: true, v: (d) => dinero(d.precioBase) },
       v.descuentoLineas ? { t: 'Descuento', der: true, v: (d) => (d.descuentoLinea ? '− ' + dinero(d.descuentoLinea) : '') } : null,
       { t: 'Importe', der: true, v: (d) => dinero((cent(d.neto) + cent(d.descuentoGlobal)) / 100) }], r.lineas),
     h('div', { class: 'totales' }, v.descuentoGlobal ? h('div', {}, h('span', {}, 'Descuento global ' + numero(v.descuentoGlobalPorc) + ' %'), h('span', {}, '− ' + dinero(v.descuentoGlobal))) : null,

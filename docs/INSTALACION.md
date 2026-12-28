@@ -61,6 +61,7 @@ Para otro comercio, repetí este paso. Si el alta se corta, repetila con el mism
 1. **Configuración**: nombre de los socios, logo, colores, descuento máximo.
 2. **Productos → Importar**: pegá la tabla ya revisada.
 3. **Productos → Recuento**: cargá el conteo físico.
+4. **Caja → Mover dinero**: cargá el saldo inicial de cada medio, para que el arqueo compare contra un número real.
 
 ## 7. Verificar antes de usar datos reales
 

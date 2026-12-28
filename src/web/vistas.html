@@ -70,7 +70,7 @@ async function vistaProductos(main) {
   f.el.addEventListener('input', pintar);
   pintar();
   main.replaceChildren(encabezado('Productos',
-    puede('productos.editar') && [botonera('Categorías', () => verCategorias(cat)), botonera('Importar', () => ir('importar'))], puede('stock.ajustar') && botonera('Recuento', () => ir('recuento')),
+    puede('productos.editar') && [botonera('Categorías', () => verCategorias(cat)), botonera('Importar', () => ir('importar'))], puede('promociones.editar') && botonera('Promociones', () => ir('promociones')), puede('stock.ajustar') && botonera('Recuento', () => ir('recuento')),
     botonera('Movimientos', () => ir('movimientos')), puede('productos.editar') && botonera('Nuevo producto', () => editarProducto(null, cat), 'principal')), h('section', { class: 'panel' }, f.el, lugar));
 }
 
@@ -221,6 +221,62 @@ function vistaImportar(main) {
     h('p', { class: 'tenue chico' }, 'Columnas: Nombre (obligatoria), Marca, Categoría, SKU, Unidad, Precio, Costo, Descripción, Presentación, Equivalencia y Precio presentación.'), area, h('div', { class: 'fila', style: 'margin-top:.8rem' }, h('div', { class: 'crece' }, archivo), b)), lugar);
 }
 
+/* ---- Promociones y precios especiales ---- */
+/** Producto y presentación en un solo selector. */
+function opcionesArticulo(cat) {
+  return cat.productos.filter((p) => p.estado === 'ACTIVO').flatMap((p) => {
+    const u = E.config.unidades.find((x) => x.id === p.unidadBase);
+    const n = p.nombre + (p.marca ? ' · ' + p.marca : '');
+    return [{ presentacionId: null, nombre: u ? u.nombre : 'Unidad' }, ...p.presentaciones.filter((x) => x.estado === 'ACTIVO')].map((x) => ({ id: p.productoId + '|' + (x.presentacionId || ''), nombre: n + ' (' + x.nombre + ')', precio: precioLista(p, x.presentacionId) }));
+  }).filter((x) => x.precio !== null).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+}
+const separarArticulo = (v) => { const [productoId, pres] = String(v || '').split('|'); return { productoId, presentacionId: pres || null }; };
+const claveArticulo = (x) => x.productoId + '|' + (x.presentacionId || '');
+
+async function vistaPromociones(main) {
+  const cat = await catalogo(true);
+  const todas = await llamar('promociones.listar');
+  const arts = opcionesArticulo(cat);
+  const nombreArt = (x) => { const a = arts.find((y) => y.id === claveArticulo(x)); if (a) return a.nombre; const p = cat.productos.find((y) => y.productoId === x.productoId); return (p ? p.nombre : '') + ' (sin precio o inactivo)'; };
+  const T = { CANTIDAD: 'Por cantidad', SEGUNDA_UNIDAD: 'Segunda unidad', COMBO: 'Combo' };
+  const detalle = (p) => (p.tipo === 'COMBO' ? p.componentes.map((c) => numero(c.cantidad) + ' × ' + nombreArt(c)).join(' + ') + ' por ' + dinero(p.precioCombo) : nombreArt(p) + ': ' + numero(p.porcentaje) + ' %' + (p.tipo === 'CANTIDAD' ? ' desde ' + numero(p.cantidadMinima) : ' en cada segunda'));
+  const editar = (p, tipo) => {
+    const combo = tipo === 'COMBO';
+    const partes = [];
+    const caja = h('div', {});
+    const suelto = h('p', { class: 'tenue' });
+    const sumarSuelto = () => { suelto.textContent = 'Por separado cuestan ' + dinero(partes.reduce((a, x) => { const y = x.f.leer(); const z = arts.find((w) => w.id === y.articulo); return a + (z && y.cantidad ? cent(z.precio) * y.cantidad : 0); }, 0) / 100) + '.'; };
+    const sumar = (c) => {
+      const f = formulario([{ k: 'articulo', t: 'Producto', tipo: 'select', opciones: arts, ancho: true }, { k: 'cantidad', t: 'Cantidad', tipo: 'numero', obligatorio: true }], { articulo: c.productoId ? claveArticulo(c) : null, cantidad: c.cantidad || 1 });
+      const x = { f };
+      partes.push(x);
+      const el = h('div', { class: 'linea' }, f.el, h('div', {}, botonera('Quitar', () => { partes.splice(partes.indexOf(x), 1); el.remove(); sumarSuelto(); }, 'simple')));
+      f.el.addEventListener('input', () => { try { sumarSuelto(); } catch (e) { /* cantidad a medio escribir */ } });
+      caja.append(el); sumarSuelto();
+    };
+    if (combo) (p ? p.componentes : [{}, {}]).forEach(sumar);
+    dialogoGuardar((p ? 'Editar: ' : 'Nueva: ') + T[tipo].toLowerCase(), [{ k: 'nombre', t: 'Nombre', obligatorio: true, ancho: true },
+      !combo && { k: 'articulo', t: 'Producto', tipo: 'select', opciones: arts, ancho: true }, tipo === 'CANTIDAD' && { k: 'cantidadMinima', t: 'Desde qué cantidad', tipo: 'numero', obligatorio: true }, !combo && { k: 'porcentaje', t: tipo === 'CANTIDAD' ? 'Descuento (%)' : 'Descuento en la segunda (%)', tipo: 'numero', obligatorio: true },
+      combo && { k: 'precioCombo', t: 'Precio del combo', tipo: 'numero', obligatorio: true }, { k: 'desde', t: 'Desde', tipo: 'fecha', ayuda: 'Vacío = ya' }, { k: 'hasta', t: 'Hasta', tipo: 'fecha', ayuda: 'Vacío = sin vencimiento' }, { k: 'activa', t: 'Activa', tipo: 'casilla' }],
+    p ? { ...p, articulo: claveArticulo(p), activa: p.estado === 'ACTIVO' } : { activa: true }, 'promociones.guardar', ({ activa, articulo, ...v }) => ({ ...v, ...(combo ? { componentes: partes.map((x) => { const y = x.f.leer(); return { ...separarArticulo(y.articulo), cantidad: y.cantidad }; }) } : separarArticulo(articulo)),
+      tipo, estado: activa ? 'ACTIVO' : 'INACTIVO', promocionId: p ? p.promocionId : null, version: p ? p.version : null }), (v) => 'Promoción ' + v.nombre, () => ir('promociones'), combo ? h('div', { class: 'seccion' }, h('h2', {}, 'Productos'), caja, botonera('Agregar producto', () => sumar({})), suelto) : null);
+  };
+  const hoy = new Intl.DateTimeFormat('en-CA', { timeZone: E.config.regional.zonaHoraria }).format(new Date());
+  const estado = (p) => (p.estado !== 'ACTIVO' ? 'Inactiva' : p.hasta && p.hasta < hoy ? 'Vencida' : p.desde && p.desde > hoy ? 'Programada' : h('span', { class: 'marca bien' }, 'Vigente'));
+  main.replaceChildren(encabezado('Promociones', arts.length ? Object.entries(T).map(([id, t]) => botonera('Nueva: ' + t.toLowerCase(), () => editar(null, id))) : null),
+    h('p', { class: 'tenue' }, 'En la venta se aplica sola la más conveniente para el cliente. No se suman entre sí, y un descuento manual la reemplaza. Los combos los elige el vendedor.'),
+    h('section', { class: 'panel' }, tabla([{ t: 'Nombre', v: (p) => p.nombre }, { t: 'Tipo', v: (p) => T[p.tipo] }, { t: 'Detalle', v: detalle }, { t: 'Vigencia', v: (p) => (p.desde || p.hasta ? (p.desde ? 'desde ' + fecha(p.desde) + ' ' : '') + (p.hasta ? 'hasta ' + fecha(p.hasta) : '') : '') }, { t: 'Estado', v: estado }], todas, { clic: (p) => editar(p, p.tipo), vacio: arts.length ? 'Todavía no hay promociones.' : 'Primero cargá productos con precio.' })));
+}
+
+async function verPreciosCliente(c, volver) {
+  let cat, lista;
+  try { [cat, lista] = await Promise.all([catalogo(), llamar('precios.cliente', { clienteId: c.clienteId })]); } catch (e) { return avisar(e.message, true); }
+  const arts = opcionesArticulo(cat);
+  const editable = puede('precios.editar');
+  const editar = (x) => { d.close(); dialogoGuardar('Precio especial para ' + c.nombre, [{ k: 'articulo', t: 'Producto', tipo: 'select', opciones: x ? arts.filter((a) => a.id === claveArticulo(x)) : arts, ancho: true }, { k: 'precio', t: 'Precio especial', tipo: 'numero', ayuda: x ? 'Vacío = quitar' : 'Menor que el de lista' }], x ? { articulo: claveArticulo(x), precio: x.precio } : {}, 'precios.guardar', (v) => ({ clienteId: c.clienteId, ...separarArticulo(v.articulo), precio: v.precio }), () => 'Precio especial de ' + c.nombre, () => verPreciosCliente(c, volver)); };
+  const d = dialogo('Precios de ' + c.nombre, tabla([{ t: 'Producto', v: (x) => (arts.find((a) => a.id === claveArticulo(x)) || { nombre: 'Producto inactivo o sin precio' }).nombre }, { t: 'Lista', der: true, v: (x) => dinero((arts.find((a) => a.id === claveArticulo(x)) || {}).precio) }, { t: 'Especial', der: true, v: (x) => dinero(x.precio) }], lista, { clic: editable ? editar : null, vacio: 'Paga los precios de lista.' }), [botonera('Volver', () => { d.close(); volver(); }), editable && arts.length ? botonera('Agregar', () => editar(null), 'principal') : null].filter(Boolean));
+}
+
 /* ---- Clientes ---- */
 async function vistaClientes(main) {
   const todos = await llamar('clientes.listar');
@@ -253,7 +309,7 @@ async function verCuenta(clienteId, pagina = 1) {
     tabla([{ t: 'Movimiento', v: (m) => (T[m.tipo] || m.tipo) + (m.numero ? ' N.º ' + m.numero : '') + (m.medios ? ' (' + m.medios + ')' : '') }, { t: 'Fecha', v: (m) => fecha(m.fecha) }, { t: 'Importe', der: true, v: (m) => (m.importe > 0 ? '+' : '−') + ' ' + dinero(Math.abs(m.importe)) }, { t: 'Saldo', der: true, v: (m) => dinero(m.saldoPosterior) },
       puede('cobros.anular') ? { t: '', v: (m) => (m.tipo === 'PAGO' && m.refEstado === 'CONFIRMADO' ? botonera('Anular', () => { d.close(); pedirAnulacion('el cobro N.º ' + m.numero, 'cobros.anular', m.refId, volver); }, 'simple mal') : '') } : null], r.filas, { vacio: 'Sin movimientos. Se registran al vender a cuenta.' }),
     r.paginas > 1 ? h('div', { class: 'paginas' }, pagina > 1 ? botonera('Más recientes', () => { d.close(); verCuenta(clienteId, pagina - 1); }) : null, pagina < r.paginas ? botonera('Anteriores', () => { d.close(); verCuenta(clienteId, pagina + 1); }) : null) : null],
-  [puede('clientes.editar') ? botonera('Editar datos', () => { d.close(); editarCliente(c); }) : null, puede('cobros.crear') ? botonera('Registrar cobro', () => { d.close(); cobrar(c, volver); }, 'principal') : null].filter(Boolean));
+  [botonera('Precios especiales', () => { d.close(); verPreciosCliente(c, volver); }), puede('clientes.editar') ? botonera('Editar datos', () => { d.close(); editarCliente(c); }) : null, puede('cobros.crear') ? botonera('Registrar cobro', () => { d.close(); cobrar(c, volver); }, 'principal') : null].filter(Boolean));
 }
 
 function cobrar(c, luego) {
@@ -265,13 +321,39 @@ function cobrar(c, luego) {
 }
 
 /* ---- Dinero ---- */
-const TIPOS_DINERO = { COBRO_VENTA: 'Venta', COBRO_CUENTA: 'Cobro de cuenta', GASTO: 'Gasto', RETIRO: 'Retiro' };
+const TIPOS_DINERO = { COBRO_VENTA: 'Venta', COBRO_CUENTA: 'Cobro de cuenta', GASTO: 'Gasto', RETIRO: 'Retiro', SALDO_INICIAL: 'Saldo inicial', APORTE: 'Aporte', PASE: 'Pase entre medios', AJUSTE_ARQUEO: 'Ajuste por arqueo' };
+function moverDinero(luego) {
+  const medios = activos('mediosPago');
+  const f = dialogoGuardar('Mover dinero', [{ k: 'tipo', t: 'Operación', tipo: 'select', opciones: [{ id: 'PASE', nombre: 'Pase entre medios' }, { id: 'SALDO_INICIAL', nombre: 'Saldo inicial' }, { id: 'APORTE', nombre: 'Aporte de socios' }] }, { k: 'medioId', t: 'Medio', tipo: 'select', opciones: medios }, { k: 'destinoId', t: 'Pasa a', tipo: 'select', opciones: medios }, { k: 'importe', t: 'Importe', tipo: 'numero', obligatorio: true }, { k: 'detalle', t: 'Detalle', ancho: true }],
+    { destinoId: medios[1] && medios[1].id }, 'caja.mover', (v) => ({ ...v, destinoId: v.tipo === 'PASE' ? v.destinoId : null }), () => 'Movimiento de caja', luego, h('p', { class: 'tenue chico' }, 'Usá el pase para depósitos en el banco o acreditaciones de tarjeta. El saldo inicial se carga una sola vez por medio.'));
+  const ver = () => { f.controles.destinoId.i.closest('label').hidden = f.controles.tipo.i.value !== 'PASE'; };
+  f.controles.tipo.i.addEventListener('change', ver); ver();
+}
+
+async function arquear(luego) {
+  let r;
+  try { r = await llamar('caja.movimientos'); } catch (e) { return avisar(e.message, true); }
+  const filas = r.saldos.map((s) => ({ s, i: h('input', { inputmode: 'decimal', autocomplete: 'off', style: 'max-width:150px;text-align:right', 'aria-label': 'Saldo real de ' + s.medio }), d: h('span', { class: 'num' }) }));
+  filas.forEach((f) => f.i.addEventListener('input', () => { const n = leerNumero(f.i.value); f.d.textContent = n === null || Number.isNaN(n) ? '' : dinero((cent(n) - cent(f.s.saldo)) / 100); }));
+  dialogoGuardar('Arqueo', [{ k: 'ajustar', t: 'Ajustar el saldo del sistema a lo contado', tipo: 'casilla' }, { k: 'observaciones', t: 'Observaciones', ancho: true, ayuda: 'Obligatorias si ajustás una diferencia' }], {}, 'caja.arquear', (v) => {
+    const items = filas.filter((f) => f.i.value.trim()).map((f) => ({ medioId: f.s.medioId, contado: leerNumero(f.i.value), esperadoVisto: f.s.saldo }));
+    if (items.some((x) => Number.isNaN(x.contado))) throw new ErrorCampo('Hay un saldo que no es un número.');
+    if (!items.length) throw new ErrorCampo('Ingresá el saldo real de al menos un medio.');
+    return { ...v, items };
+  }, () => 'Arqueo', luego, tabla([{ t: 'Medio', v: (f) => f.s.medio }, { t: 'Esperado', der: true, v: (f) => dinero(f.s.saldo) }, { t: 'Real', der: true, v: (f) => f.i }, { t: 'Diferencia', der: true, v: (f) => f.d }], filas));
+}
+
+function vistaArqueos(main) {
+  const l = listado('caja.arqueos', FILTRO_FECHAS, (r) => tabla([{ t: 'Medio', v: (a) => a.medio }, { t: 'Fecha', v: (a) => fecha(a.fecha) + ' ' + hora(a.fechaHora) }, { t: 'Esperado', der: true, v: (a) => dinero(a.esperado) }, { t: 'Real', der: true, v: (a) => dinero(a.contado) }, { t: 'Diferencia', der: true, v: (a) => h('span', { class: a.diferencia ? 'mal' : 'bien' }, dinero(a.diferencia)) }, { t: 'Ajustado', v: (a) => (a.ajustado ? 'Sí' : a.diferencia ? 'No' : '') }, { t: 'Observaciones', v: (a) => a.observaciones || '' }, { t: 'Usuario', v: (a) => a.usuario }], r.filas, { vacio: 'No hay arqueos registrados.' }));
+  main.replaceChildren(encabezado('Arqueos', botonera('Volver', () => ir('caja')), puede('caja.operar') && botonera('Hacer arqueo', () => arquear(() => l.cargar()), 'principal')), l.el);
+}
+
 function vistaCaja(main) {
   const l = listado('caja.movimientos', [...FILTRO_FECHAS, { k: 'medioId', t: 'Medio', tipo: 'select', vacio: 'Todos', opciones: E.config.mediosPago }], (r) => [
     h('div', { class: 'cifras' }, r.saldos.map((s) => h('div', { class: 'cifra' }, h('span', {}, s.medio), h('b', { class: s.saldo < 0 ? 'mal' : '' }, dinero(s.saldo))))),
-    h('p', { class: 'tenue chico' }, 'Saldos según lo registrado en el sistema desde el inicio, por separado para cada medio. No incluyen dinero previo ni comisiones de tarjetas.'),
+    h('p', { class: 'tenue chico' }, 'Saldos según lo registrado en el sistema desde el inicio, por separado para cada medio. No incluyen comisiones de tarjetas ni dinero previo que no hayas cargado como saldo inicial.'),
     tabla([{ t: 'Movimiento', v: (m) => (m.tipo.startsWith('ANULACION_') ? 'Anulación: ' + (TIPOS_DINERO[m.tipo.slice(10)] || '').toLowerCase() : TIPOS_DINERO[m.tipo] || m.tipo) }, { t: 'Fecha', v: (m) => fecha(m.fecha) }, { t: 'Detalle', v: (m) => m.detalle || '' }, { t: 'Medio', v: (m) => m.medio }, { t: 'Usuario', v: (m) => m.usuario }, { t: 'Importe', der: true, v: (m) => h('span', { class: m.importe < 0 ? 'mal' : 'bien' }, dinero(m.importe)) }], r.filas, { vacio: 'No hay movimientos de dinero.' })]);
-  main.replaceChildren(encabezado('Caja y movimientos'), l.el);
+  main.replaceChildren(encabezado('Caja y movimientos', botonera('Arqueos', () => ir('arqueos')), puede('caja.operar') && [botonera('Mover dinero', () => moverDinero(() => l.cargar())), botonera('Hacer arqueo', () => arquear(() => l.cargar()), 'principal')]), l.el);
 }
 
 function vistaGastos(main) {
@@ -318,7 +400,7 @@ function vistaConfiguracion(main) {
   pintarLogo();
   const archivo = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp' });
   archivo.addEventListener('change', async () => { try { logo = await reducirImagen(archivo.files[0]); pintarLogo(); } catch (e) { avisar('No se pudo leer la imagen.', true); } });
-  const fv = formulario([{ k: 'descuentoMaxPorc', t: 'Descuento máximo sin permiso especial (%)', tipo: 'numero', obligatorio: true, ayuda: 'Suma del descuento por producto y el global. Con 0, solo descuenta quien tenga el permiso.' }], c.ventas);
+  const fv = formulario([{ k: 'descuentoMaxPorc', t: 'Descuento máximo sin permiso especial (%)', tipo: 'numero', obligatorio: true, ayuda: 'Suma del descuento por producto y el global. Con 0, solo descuenta quien tenga el permiso. Las promociones no cuentan.' }, { k: 'globalSobrePromociones', t: 'El descuento global también alcanza a promociones, combos y precios especiales', tipo: 'casilla' }], c.ventas);
   const listas = [['mediosPago', 'Medios de pago'], ['socios', 'Socios'], ['categoriasGasto', 'Categorías de gasto'], ['canales', 'Canales de venta'], ['unidades', 'Unidades base']].map(([clave, titulo]) => {
     const filas = [];
     const caja = h('div', {});

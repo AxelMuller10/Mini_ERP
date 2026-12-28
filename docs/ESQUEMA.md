@@ -1,4 +1,4 @@
-# Esquema de datos (versión 1)
+# Esquema de datos (versión 2)
 
 Generado con `npm run esquema`. La primera columna de cada hoja es su identificador.
 
@@ -122,7 +122,19 @@ Cabecera. `cobrado` y `pendiente` son los del momento de la venta. Las columnas 
 
 Líneas con precio, descuentos y costo congelados. `neto` ya descuenta el global repartido.
 
-`detalleId` · `ventaId` · `linea` · `productoId` · `sku` · `productoNombre` · `presentacionId` · `presentacionNombre` · `factor` · `cantidad` · `cantidadBase` · `precioBase` · `descuentoTipo` · `descuentoValor` · `descuentoLinea` · `descuentoGlobal` · `neto` · `precioFinal` · `costoUnitario`
+`detalleId` · `ventaId` · `linea` · `productoId` · `sku` · `productoNombre` · `presentacionId` · `presentacionNombre` · `factor` · `cantidad` · `cantidadBase` · `precioBase` · `descuentoTipo` · `descuentoValor` · `descuentoLinea` · `descuentoGlobal` · `neto` · `precioFinal` · `costoUnitario` · `promocionId` · `descuentoNombre`
+
+### Promociones
+
+Por cantidad, segunda unidad y combos. `componentes`: JSON con los productos del combo.
+
+`promocionId` · `nombre` · `tipo` · `productoId` · `presentacionId` · `cantidadMinima` · `porcentaje` · `componentes` · `precioCombo` · `desde` · `hasta` · `estado` · `version` · `creadoEn` · `modificadoEn`
+
+### PreciosCliente
+
+Precio especial por cliente, producto y presentación.
+
+`precioClienteId` · `clienteId` · `productoId` · `presentacionId` · `precio` · `estado` · `creadoEn` · `modificadoEn`
 
 ### Cobros
 
@@ -141,6 +153,12 @@ Un registro por medio de pago de cada venta o cobro.
 Ingresos y egresos con signo, por medio de pago y con referencia a su origen.
 
 `movDineroId` · `fecha` · `fechaHora` · `medioId` · `tipo` · `importe` · `refTipo` · `refId` · `detalle` · `usuarioId` · `opId`
+
+### Arqueos
+
+Comparación entre saldo esperado y contado, por medio.
+
+`arqueoId` · `fecha` · `fechaHora` · `medioId` · `esperado` · `contado` · `diferencia` · `ajustado` · `observaciones` · `usuarioId` · `opId`
 
 ### Gastos
 

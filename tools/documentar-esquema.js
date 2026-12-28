@@ -16,6 +16,7 @@ const PROPOSITO = {
   Stock: 'Saldo por producto, en unidad base. Siempre igual a la suma de MovStock.', MovStock: 'Movimientos. `cantidadBase` lleva signo. No se modifica ni borra.',
   Clientes: 'Clientes registrados. `limiteCredito` vacío = sin límite.', SaldosClientes: 'Saldo de cuenta corriente; positivo = debe.', MovCuentaCorriente: 'Cargos y pagos con signo y saldo posterior.',
   Ventas: 'Cabecera. `cobrado` y `pendiente` son los del momento de la venta. Las columnas `comprobanteExternoId` a `sincError` están reservadas para facturación externa.',
+  Promociones: 'Por cantidad, segunda unidad y combos. `componentes`: JSON con los productos del combo.', PreciosCliente: 'Precio especial por cliente, producto y presentación.', Arqueos: 'Comparación entre saldo esperado y contado, por medio.',
   VentasDetalle: 'Líneas con precio, descuentos y costo congelados. `neto` ya descuenta el global repartido.', Cobros: 'Cobros de cuenta corriente.', Pagos: 'Un registro por medio de pago de cada venta o cobro.',
   MovDinero: 'Ingresos y egresos con signo, por medio de pago y con referencia a su origen.', Gastos: 'Gastos operativos.', Retiros: 'Retiros de socios, separados de los gastos.'
 };

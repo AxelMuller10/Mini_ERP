@@ -118,6 +118,65 @@ const [, , salida, csv, logo] = process.argv;
   assert.equal(ventas().length, total + 1, 'no se duplicó');
   assert.equal(await a.locator('text=Sin confirmar:').count(), 0);
 
+  // Promoción y combo creados por pantalla y vendidos
+  await menu(a, 'Productos');
+  await a.click('text=Promociones');
+  await a.click('text=Nueva: segunda unidad');
+  await a.getByLabel('Nombre').fill('Segunda al 50');
+  await a.getByLabel('Descuento en la segunda').fill('50');
+  // Un producto con precio, y no uno homónimo de otra marca
+  const prod = e.g.tabla(e.ssA, 'Productos').find((p) => p.estado === 'ACTIVO' && p.precio !== '' && p.precio !== null);
+  await a.locator('dialog select').first().selectOption(prod.productoId + '|');
+  await a.click('dialog >> text=Guardar');
+  await a.waitForSelector('td:has-text("Segunda al 50")');
+  await a.click('text=Nueva: combo');
+  await a.getByLabel('Nombre').fill('Combo demo');
+  await a.getByLabel('Precio del combo').fill('100');
+  await a.locator('dialog .linea select').nth(1).selectOption({ index: 1 });
+  await foto(a, '05b-combo');
+  await a.click('dialog >> text=Guardar');
+  await a.waitForSelector('td:has-text("Combo demo")');
+  await foto(a, '05c-promociones');
+  await menu(a, 'Nueva venta');
+  await a.waitForSelector('.resultados button');
+  await a.locator('.resultados button', { hasText: 'Combo demo' }).click();
+  await a.fill('input[type=search]', [prod.nombre, prod.marca].filter(Boolean).join(' '));
+  await a.locator('.resultados button:not(:disabled)', { hasText: prod.nombre }).first().click();
+  await a.locator('button[aria-label=Sumar]').last().click();
+  await a.waitForSelector('.linea >> text=/Segunda al 50: ahorra/');
+  await foto(a, '05d-venta-promo');
+  await a.click('text=Confirmar venta');
+  await a.waitForSelector('text=/Revisá antes|NO VÁLIDO/');
+  if (await a.locator('text=Confirmar igual').count()) await a.click('text=Confirmar igual');
+  await a.waitForSelector('dialog >> text=NO VÁLIDO COMO FACTURA');
+  assert.ok(e.g.tabla(e.ssA, 'VentasDetalle').some((d) => d.descuentoTipo === 'COMBO') && e.g.tabla(e.ssA, 'VentasDetalle').some((d) => d.descuentoTipo === 'PROMOCION'));
+  await a.click('dialog .cerrar');
+
+  // Precio especial, pase y arqueo
+  await menu(a, 'Clientes');
+  await a.click('td:has-text("Kiosco demo")');
+  await a.click('text=Precios especiales');
+  await a.click('dialog >> text=Agregar');
+  await a.getByLabel('Precio especial', { exact: false }).last().fill('10');
+  await a.click('dialog >> text=Guardar');
+  await a.waitForSelector('dialog td:has-text("$ 10,00")');
+  await a.click('dialog >> text=Volver');
+  await a.click('dialog .cerrar');
+  await menu(a, 'Caja');
+  await a.click('text=Mover dinero');
+  await a.getByLabel('Operación').selectOption('SALDO_INICIAL');
+  await a.getByLabel('Importe').fill('10.000');
+  await a.click('dialog >> text=Guardar');
+  await a.waitForSelector('td:has-text("Saldo inicial")');
+  await a.click('text=Hacer arqueo');
+  await a.getByLabel('Saldo real de Efectivo').fill('9.000');
+  await foto(a, '05e-arqueo');
+  await a.click('dialog >> text=Guardar');
+  await a.waitForSelector('text=Guardado.');
+  await a.click('button:text-is("Arqueos")');
+  await a.waitForSelector('td:has-text("$ 9.000,00")');
+  assert.equal(e.g.tabla(e.ssA, 'Arqueos').length, 1);
+
   // Cobro parcial, gasto, retiro
   await menu(a, 'Clientes');
   await a.click('td:has-text("Kiosco demo")');

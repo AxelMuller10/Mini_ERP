@@ -2,7 +2,7 @@
 
 Gestión comercial multiempresa sobre Google Apps Script y Google Sheets. Primer comercio: Los Miller's.
 
-**Estado: 0.2.0, sin desplegar todavía.** Probado con un simulador de los servicios de Google, no en Apps Script real. Ver [docs/ESTADO.md](docs/ESTADO.md) antes de cargar datos reales.
+**Estado: 0.3.0, sin desplegar todavía.** Probado con un simulador de los servicios de Google, no en Apps Script real. Ver [docs/ESTADO.md](docs/ESTADO.md) antes de cargar datos reales.
 
 | Documento | Contenido |
 |---|---|

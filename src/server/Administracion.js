@@ -222,7 +222,10 @@ function validarConfig_(clave, v, antes) {
   }
   if (clave === 'ventas') {
     objeto_(v, 'Ventas');
-    return { descuentoMaxPorc: numero_(v.descuentoMaxPorc, 'Descuento máximo', { obligatorio: true, min: 0, max: 100 }) };
+    return {
+      descuentoMaxPorc: numero_(v.descuentoMaxPorc, 'Descuento máximo', { obligatorio: true, min: 0, max: 100 }),
+      globalSobrePromociones: v.globalSobrePromociones === true
+    };
   }
   // Listas: los elementos usados en el historial no se borran, se desactivan.
   const ids = {};
