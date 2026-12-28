@@ -1,0 +1,1137 @@
+<!DOCTYPE html>
+<!-- Generado por tools/empaquetar.js. No editar: modificar src/ y volver a generar. -->
+<html lang="es-AR">
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <style>
+:root {
+  --marca: #17494d; --marca-texto: #fff; --acento: #b4552d;
+  --fondo: #f3f4f1; --panel: #fff; --linea: #dcded8; --texto: #1d2423; --tenue: #5b6664;
+  --mal: #a4261d; --mal-fondo: #fbeae7; --ojo: #7a5200; --ojo-fondo: #fdf2d8; --bien: #1f6b3a; --bien-fondo: #e5f3e8;
+  --radio: 8px;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; }
+body { font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--texto); background: var(--fondo); }
+h1 { font-size: 1.4rem; margin: 0; line-height: 1.2; }
+h2 { font-size: 1.05rem; margin: 0 0 .6rem; }
+button, input, select, textarea { font: inherit; color: inherit; }
+:focus-visible { outline: 3px solid color-mix(in srgb, var(--marca) 45%, white); outline-offset: 1px; }
+.cargando { padding: 2rem; color: var(--tenue); text-align: center; }
+.num { font-variant-numeric: tabular-nums; }
+.tenue { color: var(--tenue); }
+.chico { font-size: .87rem; }
+.mal { color: var(--mal); } .bien { color: var(--bien); }
+
+/* Estructura */
+.marco { display: grid; grid-template-columns: 220px minmax(0, 1fr); min-height: 100vh; }
+.lateral { background: var(--marca); color: var(--marca-texto); padding: 1rem .7rem; display: flex; flex-direction: column; gap: .2rem; position: sticky; top: 0; height: 100vh; overflow-y: auto; }
+.identidad { display: flex; align-items: center; gap: .6rem; padding: 0 .5rem 1rem; font-weight: 650; font-size: 1.08rem; line-height: 1.2; }
+.identidad img { max-width: 44px; max-height: 44px; border-radius: 6px; background: #fff; }
+.lateral button, .lateral select { background: transparent; border: 0; color: inherit; text-align: left; padding: .6rem .7rem; border-radius: 6px; cursor: pointer; width: 100%; min-height: 42px; }
+.lateral select option { color: #1d2423; }
+.lateral button:hover { background: color-mix(in srgb, var(--marca-texto) 12%, transparent); }
+.lateral button[aria-current] { background: var(--marca-texto); color: var(--marca); font-weight: 600; }
+.lateral .pie { margin-top: auto; padding-top: 1rem; font-size: .85rem; }
+.lateral .pie p { margin: 0 .7rem .3rem; overflow-wrap: anywhere; }
+.barra { display: none; }
+main { padding: 1.4rem 1.6rem 3rem; max-width: 1280px; width: 100%; }
+.encabezado { display: flex; flex-wrap: wrap; align-items: center; gap: .7rem; margin-bottom: 1.1rem; }
+.encabezado h1 { margin-right: auto; }
+.panel { background: var(--panel); border: 1px solid var(--linea); border-radius: var(--radio); padding: 1rem 1.1rem; margin-bottom: 1rem; }
+.fila { display: flex; flex-wrap: wrap; gap: .6rem; align-items: end; }
+.fila > .crece { flex: 1 1 200px; }
+
+/* Controles */
+.boton { border: 1px solid var(--linea); background: var(--panel); border-radius: 6px; padding: .5rem .9rem; min-height: 42px; cursor: pointer; font-weight: 550; }
+.boton:hover { border-color: var(--tenue); }
+.boton.principal { background: var(--marca); border-color: var(--marca); color: var(--marca-texto); }
+.boton.peligro { color: var(--mal); border-color: var(--mal); }
+.boton.simple { border-color: transparent; background: transparent; text-decoration: underline; padding-inline: .4rem; }
+.boton:disabled { opacity: .55; cursor: progress; }
+a.boton { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+.campo { display: block; min-width: 0; }
+.campo > span { display: block; font-size: .87rem; font-weight: 550; margin-bottom: .2rem; }
+.campo small { display: block; color: var(--tenue); margin-top: .15rem; }
+input:not([type=checkbox]):not([type=color]), select, textarea { width: 100%; border: 1px solid #b6bbb4; border-radius: 6px; padding: .5rem .6rem; background: #fff; min-height: 42px; }
+.lateral select { min-height: 42px; }
+textarea { min-height: 76px; resize: vertical; }
+input[aria-invalid=true] { border-color: var(--mal); background: var(--mal-fondo); }
+input[type=checkbox] { flex: none; width: 19px; height: 19px; accent-color: var(--marca); }
+input[type=color] { width: 70px; height: 42px; padding: 2px; border: 1px solid #b6bbb4; border-radius: 6px; background: #fff; }
+.casilla { display: flex; gap: .5rem; align-items: center; padding: .35rem 0; cursor: pointer; }
+.grilla { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: .8rem; }
+.grilla .ancho { grid-column: 1 / -1; }
+
+/* Tablas: en pantallas angostas cada fila es una ficha */
+.tabla { width: 100%; border-collapse: collapse; }
+.tabla th { text-align: left; font-size: .84rem; color: var(--tenue); font-weight: 600; padding: .5rem .6rem; border-bottom: 1px solid var(--linea); white-space: nowrap; }
+.tabla th button { all: unset; cursor: pointer; }
+.tabla th button:focus-visible { outline: 3px solid var(--marca); }
+.tabla td { padding: .55rem .6rem; border-bottom: 1px solid var(--linea); vertical-align: middle; overflow-wrap: anywhere; }
+.tabla tr:last-child td { border-bottom: 0; }
+.tabla .der { text-align: right; font-variant-numeric: tabular-nums; }
+.tabla td.der { white-space: nowrap; }
+.tabla tbody tr.clic { cursor: pointer; }
+.tabla tbody tr.clic:hover { background: var(--fondo); }
+.tachado td { color: var(--tenue); text-decoration: line-through; }
+.tachado td:last-child, .tachado .marca { text-decoration: none; }
+.marca { display: inline-block; font-size: .8rem; font-weight: 600; padding: .1rem .45rem; border-radius: 4px; background: var(--fondo); white-space: nowrap; }
+.marca.mal { background: var(--mal-fondo); } .marca.ojo { background: var(--ojo-fondo); color: var(--ojo); } .marca.bien { background: var(--bien-fondo); }
+.vacio { text-align: center; padding: 2rem 1rem; color: var(--tenue); }
+.vacio .boton { margin-top: .8rem; }
+.paginas { display: flex; gap: .6rem; align-items: center; justify-content: flex-end; padding-top: .8rem; }
+
+/* Indicadores */
+.cifras { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 0; background: var(--panel); border: 1px solid var(--linea); border-radius: var(--radio); margin-bottom: 1rem; overflow: hidden; }
+.cifra { padding: .9rem 1.1rem; box-shadow: 1px 0 0 var(--linea), 0 1px 0 var(--linea); }
+.cifra b { display: block; font-size: 1.45rem; line-height: 1.25; font-variant-numeric: tabular-nums; font-weight: 650; }
+.cifra span { color: var(--tenue); font-size: .87rem; display: block; }
+.aviso { border-radius: var(--radio); padding: .75rem 1rem; margin-bottom: 1rem; background: var(--ojo-fondo); color: var(--ojo); display: flex; flex-wrap: wrap; gap: .7rem; align-items: center; }
+.aviso.mal { background: var(--mal-fondo); color: var(--mal); }
+.aviso > :first-child { flex: 1 1 240px; }
+#avisos { position: fixed; left: 50%; top: .8rem; transform: translateX(-50%); z-index: 50; display: grid; gap: .5rem; width: min(440px, calc(100vw - 2rem)); }
+#avisos p { margin: 0; padding: .7rem 1rem; border-radius: var(--radio); background: #1d2423; color: #fff; white-space: pre-line; }
+#avisos p.mal { background: var(--mal); color: #fff; }
+
+/* Diálogos */
+dialog { border: 0; border-radius: 10px; padding: 0; width: min(720px, calc(100vw - 1.5rem)); max-height: calc(100dvh - 2rem); color: inherit; }
+dialog::backdrop { background: rgb(20 28 27 / .5); }
+dialog.angosto { width: min(440px, calc(100vw - 1.5rem)); }
+dialog header { display: flex; justify-content: space-between; align-items: center; padding: .9rem 1.1rem; border-bottom: 1px solid var(--linea); position: sticky; top: 0; background: #fff; z-index: 1; }
+dialog header h2 { margin: 0; }
+dialog .cuerpo { padding: 1.1rem; }
+dialog .cuerpo > p:first-child { margin-top: 0; white-space: pre-line; }
+dialog footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .6rem; padding: .8rem 1.1rem; border-top: 1px solid var(--linea); position: sticky; bottom: 0; background: #fff; }
+.cerrar { border: 0; background: none; font-size: 1.5rem; line-height: 1; min-width: 42px; min-height: 42px; cursor: pointer; }
+
+/* Venta */
+.venta { display: grid; grid-template-columns: minmax(0, 1fr) minmax(360px, 460px); gap: 1rem; align-items: start; }
+.resultados { max-height: 60vh; overflow-y: auto; margin-top: .6rem; }
+.resultados button { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .1rem .8rem; width: 100%; text-align: left; border: 0; border-top: 1px solid var(--linea); background: none; padding: .6rem .3rem; cursor: pointer; min-height: 52px; }
+.resultados button:hover { background: var(--fondo); }
+.resultados button:disabled { opacity: .55; cursor: not-allowed; }
+.linea { border-top: 1px solid var(--linea); padding: .7rem 0; display: grid; gap: .45rem; }
+.linea .arriba { display: flex; gap: .5rem; align-items: baseline; }
+.linea .arriba b { flex: 1; font-weight: 600; }
+.linea .abajo { display: grid; grid-template-columns: 126px minmax(0, 1fr); gap: .5rem; }
+.cantidad { display: grid; grid-template-columns: 36px 1fr 36px; }
+.cantidad input { text-align: center; padding-inline: .1rem; border-radius: 0; }
+.cantidad button { border: 1px solid #b6bbb4; background: var(--fondo); cursor: pointer; font-size: 1.1rem; }
+.cantidad button:first-child { border-radius: 6px 0 0 6px; border-right: 0; } .cantidad button:last-child { border-radius: 0 6px 6px 0; border-left: 0; }
+.descuento { display: grid; grid-template-columns: minmax(0, 1fr) 100px; gap: .5rem; }
+.totales { border-top: 1px solid var(--linea); margin-top: .6rem; padding-top: .6rem; }
+.totales div { display: flex; justify-content: space-between; padding: .12rem 0; font-variant-numeric: tabular-nums; }
+.totales .total { font-size: 1.5rem; font-weight: 680; }
+.pago { display: grid; grid-template-columns: minmax(0, 1fr) 130px 42px; gap: .5rem; margin-bottom: .5rem; }
+.seccion { margin-top: 1rem; }
+.venta .grilla { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+summary { cursor: pointer; padding: .5rem 0; text-decoration: underline; }
+
+/* Ingreso */
+.ingreso { min-height: 100vh; display: grid; place-content: center; padding: 1.5rem; }
+.ingreso .panel { width: min(400px, calc(100vw - 2rem)); padding: 1.8rem; }
+.ingreso .boton { width: 100%; margin-top: 1rem; }
+
+#impresion { display: none; }
+.comprobante h2 { font-size: 1.2rem; margin: 0; }
+.comprobante .leyenda { border: 1px solid currentColor; padding: .3rem .5rem; font-weight: 650; text-align: center; margin: .6rem 0; }
+.comprobante img { max-height: 60px; }
+
+@media (max-width: 1050px) { .venta { grid-template-columns: minmax(0, 1fr); } .resultados { max-height: 42vh; } }
+@media (max-width: 800px) {
+  .marco { display: block; }
+  .barra { display: flex; align-items: center; gap: .6rem; background: var(--marca); color: var(--marca-texto); padding: .4rem .8rem; position: sticky; top: 0; z-index: 10; font-weight: 600; }
+  .barra button { background: none; border: 1px solid currentColor; border-radius: 6px; color: inherit; min-height: 42px; padding: 0 .9rem; cursor: pointer; }
+  .barra span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lateral { display: none; position: fixed; inset: 0; height: 100dvh; z-index: 20; }
+  .lateral.abierto { display: flex; }
+  main { padding: 1rem .8rem 4rem; }
+  .panel > .grilla { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cifras { grid-template-columns: repeat(2, minmax(0, 1fr)); } .cifra { padding: .7rem .8rem; } .cifra b { font-size: 1.15rem; }
+  .tabla thead { display: none; }
+  .tabla tr { display: block; padding: .6rem 0; border-bottom: 1px solid var(--linea); }
+  .tabla td, .tabla td.der { display: flex; justify-content: space-between; gap: 1rem; border: 0; padding: .16rem 0; text-align: right; white-space: normal; }
+  .tabla td::before { content: attr(data-t); color: var(--tenue); font-size: .87rem; text-align: left; flex: none; }
+  .tabla td:first-child { font-weight: 600; text-align: left; justify-content: flex-start; gap: .35rem; } .tabla td:first-child::before { display: none; }
+  .tabla td:empty { display: none; }
+}
+@media print {
+  #app, #avisos, dialog { display: none !important; }
+  #impresion { display: block; }
+  body { background: #fff; }
+  .tabla thead { display: table-header-group; } .tabla tr { display: table-row; } .tabla td, .tabla td.der { display: table-cell; } .tabla td::before { display: none; }
+}
+@media (prefers-reduced-motion: no-preference) { .boton, .lateral button { transition: background .12s, border-color .12s; } }
+</style>
+</head>
+<body>
+  <div id="app"><p class="cargando">Cargando…</p></div>
+  <div id="avisos" role="status" aria-live="polite"></div>
+  <div id="impresion"></div>
+  <script>const INICIO = <?!= inicio ?>;</script>
+  <script>
+/* Utilidades de interfaz y comunicación. Todo texto se inserta como nodo de texto: nunca se arma HTML con datos. */
+const E = { token: null, contexto: null, empresa: null, config: null, vista: null, catalogo: null };
+
+function h(tag, attrs, ...hijos) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k === 'value' || k === 'checked' || k === 'disabled') el[k] = v;
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  el.append(...hijos.flat(3).filter((x) => x !== null && x !== undefined && x !== false));
+  return el;
+}
+
+const memoria = {};
+const guardado = {
+  leer(k) { try { return localStorage.getItem('erp_' + k); } catch (e) { return memoria[k] || null; } },
+  poner(k, v) { memoria[k] = v; try { localStorage.setItem('erp_' + k, v); } catch (e) { /* navegador sin almacenamiento */ } },
+  quitar(k) { delete memoria[k]; try { localStorage.removeItem('erp_' + k); } catch (e) { /* ídem */ } }
+};
+
+/* ---- Formatos ---- */
+const fDinero = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS' });
+const fNumero = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 4 });
+const dinero = (n) => (n === null || n === undefined ? '—' : fDinero.format(n));
+const numero = (n) => (n === null || n === undefined ? '—' : fNumero.format(n));
+const fecha = (f) => (f ? f.split('-').reverse().join('/') : '');
+const hora = (iso) => new Intl.DateTimeFormat('es-AR', { timeZone: E.config.regional.zonaHoraria, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(iso));
+const normal = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+const puede = (p) => E.empresa.permisos.includes(p);
+const redondear = (n, d) => (Math.sign(n) * Math.round(Math.abs(n) * 10 ** d + 1e-7)) / 10 ** d || 0;
+const cent = (n) => Math.round(n * 100);
+
+/** Acepta 1.234,56 · 1234,56 · 1234.56. Vacío = null; ilegible = NaN. */
+function leerNumero(texto) {
+  let s = String(texto).replace(/[\s$]/g, '');
+  if (!s) return null;
+  if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
+  else if (/^-?\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, '');
+  return /^-?\d*\.?\d+$/.test(s) ? Number(s) : NaN;
+}
+const escribirNumero = (n) => (n === null || n === undefined ? '' : String(n).replace('.', ','));
+
+/* ---- Servidor ---- */
+class ErrorServidor extends Error {
+  constructor(e) { super(e.mensaje); this.codigo = e.codigo; this.detalle = e.detalle; }
+}
+
+function llamar(accion, datos = {}, opId = null) {
+  return new Promise((ok, mal) => {
+    const corte = setTimeout(() => mal(new ErrorServidor({ codigo: 'SIN_CONEXION', mensaje: 'El servidor no respondió. Revisá la conexión.' })), 90000);
+    google.script.run
+      .withSuccessHandler((r) => {
+        clearTimeout(corte);
+        if (r && r.ok) return ok(r.datos);
+        const e = new ErrorServidor((r && r.error) || { codigo: 'SIN_CONEXION', mensaje: 'Respuesta vacía del servidor.' });
+        if (e.codigo === 'SESION_VENCIDA' || e.codigo === 'SIN_SESION') { guardado.quitar('token'); E.token = null; mostrarIngreso(e.message); }
+        mal(e);
+      })
+      .withFailureHandler(() => { clearTimeout(corte); mal(new ErrorServidor({ codigo: 'SIN_CONEXION', mensaje: 'No hay conexión con el servidor.' })); })
+      .api({ accion, token: E.token, empresaId: E.empresa && E.empresa.empresaId, opId, datos });
+  });
+}
+
+/**
+ * Escritura segura: la operación se anota en el navegador antes de enviarla y se borra solo con una respuesta definitiva.
+ * Si el resultado es incierto queda pendiente y se reintenta con el mismo identificador: el servidor no la duplica.
+ */
+const INCIERTOS = ['SIN_CONEXION', 'RESULTADO_DESCONOCIDO', 'SESION_VENCIDA', 'SIN_SESION'];
+
+function pendiente() {
+  const p = JSON.parse(guardado.leer('pendiente') || 'null');
+  return p && E.contexto && p.email === E.contexto.email ? p : null;
+}
+
+async function escribir(accion, datos, descripcion, opId = crypto.randomUUID()) {
+  const previa = pendiente();
+  if (previa && previa.opId !== opId) throw new ErrorServidor({ codigo: 'PENDIENTE', mensaje: 'Primero resolvé la operación sin confirmar: ' + previa.descripcion + '.' });
+  guardado.poner('pendiente', JSON.stringify({ opId, accion, datos, descripcion, email: E.contexto.email, empresaId: E.empresa && E.empresa.empresaId }));
+  try {
+    const r = await llamar(accion, datos, opId);
+    guardado.quitar('pendiente');
+    return r;
+  } catch (e) {
+    if (!INCIERTOS.includes(e.codigo)) guardado.quitar('pendiente');
+    if (e.codigo === 'REQUIERE_CONFIRMACION') {
+      const si = await confirmar('Revisá antes de confirmar', e.message, 'Confirmar igual');
+      if (!si) throw new ErrorServidor({ codigo: 'CANCELADO', mensaje: 'No se guardó.' });
+      return escribir(accion, { ...datos, avisosAceptados: [...(datos.avisosAceptados || []), ...e.detalle.map((a) => a.tipo)] }, descripcion);
+    }
+    throw e;
+  } finally { mostrarPendiente(); }
+}
+
+function mostrarPendiente() {
+  const lugar = document.getElementById('pendiente');
+  if (!lugar) return;
+  const p = pendiente();
+  if (!p || enCurso) return lugar.replaceChildren();
+  if (p.empresaId && (!E.empresa || p.empresaId !== E.empresa.empresaId)) {
+    return lugar.replaceChildren(h('div', { class: 'aviso' }, h('span', {}, 'Hay una operación sin confirmar en otra empresa: ' + p.descripcion + '. Cambiá de empresa para resolverla.')));
+  }
+  const b = h('button', { class: 'boton principal', type: 'button' }, 'Reintentar');
+  b.onclick = () => ocupar(b, async () => {
+    await escribir(p.accion, p.datos, p.descripcion, p.opId);
+    avisar('Confirmado: ' + p.descripcion + '.');
+    E.catalogo = null;
+    ir(E.vista);
+  });
+  lugar.replaceChildren(h('div', { class: 'aviso' }, h('span', {}, h('b', {}, 'Sin confirmar: '), p.descripcion + '. No la cargues de nuevo: al reintentar no se duplica.'), b));
+  lugar.scrollIntoView({ block: 'center' });
+}
+
+/** Deshabilita el botón mientras corre la tarea: evita el doble clic. */
+let enCurso = 0;
+async function ocupar(boton, tarea) {
+  if (boton.disabled) return;
+  const texto = boton.textContent;
+  boton.disabled = true; boton.textContent = 'Procesando…'; enCurso++;
+  try { return await tarea(); } catch (e) {
+    if (!(e instanceof ErrorServidor) && !(e instanceof ErrorCampo)) console.error(e);
+    avisar(e.message, true);
+  } finally { boton.disabled = false; boton.textContent = texto; enCurso--; mostrarPendiente(); }
+}
+
+/* ---- Avisos y diálogos ---- */
+function avisar(texto, mal) {
+  const p = h('p', { class: mal ? 'mal' : null }, texto);
+  document.getElementById('avisos').replaceChildren(p);
+  setTimeout(() => p.remove(), mal ? 7000 : 4000);
+}
+
+function dialogo(titulo, cuerpo, acciones, angosto) {
+  const d = h('dialog', { class: angosto ? 'angosto' : null, 'aria-label': titulo },
+    h('header', {}, h('h2', {}, titulo), h('button', { class: 'cerrar', type: 'button', 'aria-label': 'Cerrar', onclick: () => d.close() }, '×')),
+    h('div', { class: 'cuerpo' }, cuerpo), acciones && acciones.length ? h('footer', {}, acciones) : null);
+  d.addEventListener('close', () => d.remove());
+  document.body.append(d);
+  d.showModal();
+  return d;
+}
+
+function confirmar(titulo, texto, si) {
+  return new Promise((ok) => {
+    let r = false;
+    const d = dialogo(titulo, h('p', {}, texto), [
+      h('button', { class: 'boton', type: 'button', onclick: () => d.close() }, 'Volver'),
+      h('button', { class: 'boton principal', type: 'button', onclick: () => { r = true; d.close(); } }, si)
+    ], true);
+    d.addEventListener('close', () => ok(r));
+  });
+}
+
+/** Anulación con motivo obligatorio. */
+function pedirAnulacion(que, accion, id, luego) {
+  const f = formulario([{ k: 'motivo', t: 'Motivo', obligatorio: true, ancho: true }]);
+  const b = h('button', { class: 'boton peligro', type: 'button' }, 'Anular');
+  const d = dialogo('Anular ' + que, [h('p', {}, 'El registro original se conserva y se generan los movimientos que lo compensan.'), f.el], [b], true);
+  b.onclick = () => ocupar(b, async () => {
+    await escribir(accion, { id, ...f.leer() }, 'Anular ' + que);
+    d.close(); avisar('Anulado: ' + que + '.'); E.catalogo = null; luego();
+  });
+}
+
+/* ---- Formularios ---- */
+class ErrorCampo extends Error {}
+
+/** campos: { k, t (etiqueta), tipo: texto|numero|area|select|fecha|email|color|casilla, opciones, obligatorio, ayuda, ancho } */
+function formulario(campos, valores = {}) {
+  const controles = {};
+  const el = h('div', { class: 'grilla' }, campos.filter(Boolean).map((c) => {
+    const v = valores[c.k];
+    let i;
+    if (c.tipo === 'select') {
+      i = h('select', {}, c.vacio !== undefined ? h('option', { value: '' }, c.vacio) : null, c.opciones.map((o) => h('option', { value: o.id }, o.nombre)));
+      if (v !== undefined && v !== null) i.value = v;
+    } else if (c.tipo === 'area') i = h('textarea', { value: v || '' });
+    else if (c.tipo === 'numero') { i = h('input', { inputmode: 'decimal', autocomplete: 'off', value: escribirNumero(v) }); i.addEventListener('blur', () => normalizarCampo(i)); }
+    else if (c.tipo === 'casilla') i = h('input', { type: 'checkbox', checked: !!v });
+    else i = h('input', { type: { fecha: 'date', email: 'email', color: 'color' }[c.tipo] || 'text', value: v || '', autocomplete: 'off' });
+    if (c.obligatorio) i.required = true;
+    controles[c.k] = { c, i };
+    if (c.tipo === 'casilla') return h('label', { class: 'casilla' }, i, h('span', {}, c.t));
+    return h('label', { class: 'campo' + (c.ancho || c.tipo === 'area' ? ' ancho' : '') }, h('span', {}, c.t + (c.obligatorio ? ' *' : '')), i, c.ayuda ? h('small', {}, c.ayuda) : null);
+  }));
+  return {
+    el, controles,
+    leer() {
+      const r = {};
+      for (const [k, { c, i }] of Object.entries(controles)) {
+        i.removeAttribute('aria-invalid');
+        const mal = (m) => { i.setAttribute('aria-invalid', 'true'); i.focus(); throw new ErrorCampo(c.t + ': ' + m); };
+        if (c.tipo === 'casilla') { r[k] = i.checked; continue; }
+        if (c.obligatorio && !i.value.trim()) mal('es obligatorio.');
+        if (c.tipo === 'numero') { r[k] = leerNumero(i.value); if (Number.isNaN(r[k])) mal('no es un número válido.'); } else r[k] = i.value.trim() || null;
+      }
+      return r;
+    }
+  };
+}
+function normalizarCampo(i) { const n = leerNumero(i.value); if (Number.isNaN(n)) i.setAttribute('aria-invalid', 'true'); else { i.removeAttribute('aria-invalid'); i.value = escribirNumero(n); } }
+
+/* ---- Tablas ---- */
+/** cols: { t, v (nodo o texto), der, orden (valor para ordenar) } */
+function tabla(cols, filas, opc = {}) {
+  if (!filas.length) return h('div', { class: 'vacio' }, opc.vacio || 'No hay registros.', opc.accionVacio ? h('div', {}, opc.accionVacio) : null);
+  let campo = null, sentido = 1;
+  const cuerpo = h('tbody');
+  const pintar = () => {
+    const l = campo ? filas.slice().sort((a, b) => {
+      const x = campo.orden(a), y = campo.orden(b);
+      return (x === y ? 0 : x === null || x === undefined ? 1 : y === null || y === undefined ? -1 : typeof x === 'string' ? x.localeCompare(y, 'es') : x - y) * sentido;
+    }) : filas;
+    cuerpo.replaceChildren(...l.map((f) => h('tr', {
+      class: [opc.clic ? 'clic' : '', opc.clase ? opc.clase(f) : ''].join(' ').trim() || null, tabindex: opc.clic ? 0 : null,
+      onclick: opc.clic ? () => opc.clic(f) : null, onkeydown: opc.clic ? (e) => { if (e.key === 'Enter' && e.target === e.currentTarget) opc.clic(f); } : null
+    }, cols.filter(Boolean).map((c) => h('td', { class: c.der ? 'der' : null, 'data-t': c.t }, c.v(f))))));
+  };
+  pintar();
+  return h('table', { class: 'tabla' }, h('thead', {}, h('tr', {}, cols.filter(Boolean).map((c) => h('th', { class: c.der ? 'der' : null, scope: 'col' },
+    c.orden ? h('button', { type: 'button', title: 'Ordenar', onclick: () => { sentido = campo === c ? -sentido : 1; campo = c; pintar(); } }, c.t + ' ↕') : c.t)))), cuerpo);
+}
+
+/** Lista del servidor con filtros y paginación. filtros: campos de formulario; pintar(respuesta) devuelve nodos. */
+function listado(accion, filtros, pintar) {
+  const f = formulario(filtros);
+  const lugar = h('div', {});
+  let vez = 0;
+  const cargar = async (pagina = 1) => {
+    const mia = ++vez;
+    lugar.replaceChildren(h('p', { class: 'cargando' }, 'Cargando…'));
+    try {
+      const r = await llamar(accion, { ...f.leer(), pagina });
+      if (mia !== vez) return;
+      lugar.replaceChildren(...[pintar(r)].flat(3).filter(Boolean), r.paginas > 1 ? h('div', { class: 'paginas' },
+        h('button', { class: 'boton', type: 'button', disabled: r.pagina <= 1, onclick: () => cargar(r.pagina - 1) }, 'Anterior'),
+        h('span', {}, 'Página ' + r.pagina + ' de ' + r.paginas),
+        h('button', { class: 'boton', type: 'button', disabled: r.pagina >= r.paginas, onclick: () => cargar(r.pagina + 1) }, 'Siguiente')) : '');
+    } catch (e) { if (mia === vez) lugar.replaceChildren(errorCarga(e, () => cargar(pagina))); }
+  };
+  f.el.addEventListener('change', () => cargar());
+  cargar();
+  return { el: h('section', { class: 'panel' }, filtros.length ? f.el : null, h('div', { class: 'seccion' }, lugar)), cargar };
+}
+
+function errorCarga(e, reintentar) {
+  return h('div', { class: 'aviso mal' }, h('span', {}, e.message), h('button', { class: 'boton', type: 'button', onclick: reintentar }, 'Reintentar'));
+}
+
+const FILTRO_FECHAS = [{ k: 'desde', t: 'Desde', tipo: 'fecha' }, { k: 'hasta', t: 'Hasta', tipo: 'fecha' }];
+const activos = (lista) => E.config[lista].filter((x) => x.activo);
+async function catalogo(forzar) {
+  if (!E.catalogo || forzar) E.catalogo = await llamar('productos.catalogo');
+  return E.catalogo;
+}
+</script>
+  <script>
+/* Nueva venta, historial y comprobante interno. */
+async function vistaVender(main) {
+  const cat = await catalogo(true);
+  const clientes = puede('clientes.ver') ? (await llamar('clientes.listar')).filter((c) => c.estado === 'ACTIVO') : [];
+  const lineas = [];
+  let pagoTocado = false;
+
+  const buscador = h('input', { type: 'search', placeholder: 'Nombre, SKU, marca o código de barras', 'aria-label': 'Buscar producto', autocomplete: 'off' });
+  const resultados = h('div', { class: 'resultados' });
+  const cajaLineas = h('div', {});
+  const totales = h('div', { class: 'totales', 'aria-live': 'polite' });
+  const pagos = h('div', {});
+  const datos = formulario([
+    { k: 'clienteId', t: 'Cliente', tipo: 'select', vacio: 'Consumidor ocasional', opciones: clientes.map((c) => ({ id: c.clienteId, nombre: c.nombre + (c.saldo > 0 ? ' (debe ' + dinero(c.saldo) + ')' : '') })), ancho: true },
+    { k: 'clienteNombre', t: 'Nombre (opcional)', ancho: true },
+    { k: 'canalId', t: 'Canal', tipo: 'select', opciones: activos('canales') },
+    { k: 'entrega', t: 'Entrega', tipo: 'select', opciones: [{ id: 'RETIRO', nombre: 'Retira el cliente' }, { id: 'REPARTO', nombre: 'Reparto propio' }] },
+    { k: 'direccionEntrega', t: 'Dirección de entrega', ancho: true }
+  ]);
+  const obs = h('textarea', { 'aria-label': 'Observaciones' });
+  const global = h('input', { inputmode: 'decimal', 'aria-label': 'Descuento global en porcentaje', placeholder: '0', autocomplete: 'off' });
+  const boton = h('button', { class: 'boton principal', type: 'button', style: 'width:100%;margin-top:.8rem;min-height:50px' }, 'Confirmar venta');
+
+  const ajustar = () => {
+    const c = datos.controles;
+    c.clienteNombre.i.closest('label').hidden = !!c.clienteId.i.value;
+    c.direccionEntrega.i.closest('label').hidden = c.entrega.i.value !== 'REPARTO';
+    const cli = clientes.find((x) => x.clienteId === c.clienteId.i.value);
+    c.direccionEntrega.i.placeholder = (cli && cli.direccion) || '';
+  };
+  datos.el.addEventListener('change', () => { ajustar(); recalcular(); });
+
+  const buscar = () => {
+    const partes = normal(buscador.value).split(/\s+/).filter(Boolean);
+    const l = cat.productos.filter((p) => p.estado === 'ACTIVO' && partes.every((x) => normal([p.nombre, p.sku, p.marca, p.codigoBarras].join(' ')).includes(x)));
+    if (!cat.productos.length) return resultados.replaceChildren(h('div', { class: 'vacio' }, 'Todavía no hay productos cargados.', puede('productos.editar') ? h('div', {}, h('button', { class: 'boton', type: 'button', onclick: () => ir('productos') }, 'Cargar productos')) : null));
+    resultados.replaceChildren(...l.slice(0, 40).map((p) => {
+      const sinPrecio = p.precio === null && !p.presentaciones.some((x) => x.estado === 'ACTIVO' && x.precio !== null);
+      return h('button', { type: 'button', disabled: sinPrecio, onclick: () => agregar(p) }, h('b', {}, p.nombre), h('b', { class: 'num' }, sinPrecio ? 'Sin precio' : dinero(p.precio)),
+        h('span', { class: 'tenue chico' }, [p.marca, p.sku].filter(Boolean).join(' · ')), h('span', { class: 'chico ' + (p.stock <= 0 ? 'mal' : 'tenue') }, 'Stock ' + numero(p.stock)));
+    }), l.length > 40 ? h('p', { class: 'tenue chico' }, 'Hay ' + (l.length - 40) + ' más: afiná la búsqueda.') : '', !l.length ? h('div', { class: 'vacio' }, 'Ningún producto coincide.') : '');
+  };
+  buscador.addEventListener('input', buscar);
+  buscador.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    const exacto = cat.productos.find((p) => p.estado === 'ACTIVO' && [p.sku, p.codigoBarras].some((x) => x && normal(x) === normal(buscador.value.trim())));
+    const primero = exacto ? null : resultados.querySelector('button:not(:disabled)');
+    if (exacto) agregar(exacto); else if (primero) primero.click();
+    buscador.value = ''; buscar();
+  });
+
+  const precioDe = (l) => {
+    if (!l.presentacionId) return l.p.precio;
+    const x = l.p.presentaciones.find((y) => y.presentacionId === l.presentacionId);
+    return x.precio !== null ? x.precio : l.p.precio === null ? null : redondear(l.p.precio * x.factor, 2);
+  };
+
+  function agregar(p) {
+    const ya = lineas.find((l) => l.p === p && l.presentacionId === (p.precio === null ? l.presentacionId : null) && !l.tipo);
+    if (ya) ya.cantidad = (ya.cantidad || 0) + 1;
+    else lineas.push({ p, presentacionId: p.precio === null ? p.presentaciones.find((x) => x.estado === 'ACTIVO' && x.precio !== null).presentacionId : null, cantidad: 1, tipo: '', valor: null });
+    pintarLineas();
+  }
+
+  function pintarLineas() {
+    cajaLineas.replaceChildren(...(lineas.length ? lineas.map((l) => {
+      const unidad = E.config.unidades.find((u) => u.id === l.p.unidadBase);
+      const cant = h('input', { inputmode: 'decimal', value: escribirNumero(l.cantidad), 'aria-label': 'Cantidad de ' + l.p.nombre, autocomplete: 'off' });
+      cant.addEventListener('input', () => { l.cantidad = leerNumero(cant.value); recalcular(); });
+      cant.addEventListener('blur', () => normalizarCampo(cant));
+      const sumar = (n) => { l.cantidad = Math.max(1, redondear((l.cantidad || 0) + n, 3)); cant.value = escribirNumero(l.cantidad); recalcular(); };
+      const pres = h('select', { 'aria-label': 'Presentación de ' + l.p.nombre }, l.p.precio !== null ? h('option', { value: '' }, unidad ? unidad.nombre : 'Unidad') : null,
+        l.p.presentaciones.filter((x) => x.estado === 'ACTIVO' && (x.precio !== null || l.p.precio !== null)).map((x) => h('option', { value: x.presentacionId }, x.nombre)));
+      pres.value = l.presentacionId || '';
+      pres.addEventListener('change', () => { l.presentacionId = pres.value || null; recalcular(); });
+      const valor = h('input', { inputmode: 'decimal', value: escribirNumero(l.valor), 'aria-label': 'Valor del descuento', autocomplete: 'off' });
+      valor.addEventListener('input', () => { l.valor = leerNumero(valor.value); recalcular(); });
+      const tipo = h('select', { 'aria-label': 'Descuento de ' + l.p.nombre }, h('option', { value: '' }, 'Sin descuento'), h('option', { value: 'PORCENTAJE' }, 'Descuento en %'), h('option', { value: 'IMPORTE' }, 'Descuento en $'));
+      tipo.value = l.tipo;
+      valor.hidden = !l.tipo;
+      tipo.addEventListener('change', () => { l.tipo = tipo.value; valor.hidden = !l.tipo; if (l.tipo) valor.focus(); else { l.valor = null; valor.value = ''; } recalcular(); });
+      l.neto = h('b', { class: 'num', style: 'flex:none' });
+      l.nota = h('span', { class: 'chico tenue' });
+      return h('div', { class: 'linea' },
+        h('div', { class: 'arriba' }, h('b', {}, l.p.nombre), l.neto),
+        h('div', { class: 'abajo' }, h('div', { class: 'cantidad' }, h('button', { type: 'button', 'aria-label': 'Restar', onclick: () => sumar(-1) }, '−'), cant, h('button', { type: 'button', 'aria-label': 'Sumar', onclick: () => sumar(1) }, '+')), pres),
+        h('div', { class: 'descuento' }, tipo, valor),
+        h('div', { class: 'arriba' }, l.nota, h('button', { class: 'boton simple mal', type: 'button', style: 'margin-left:auto;min-height:32px;padding-block:0', onclick: () => { lineas.splice(lineas.indexOf(l), 1); pintarLineas(); } }, 'Quitar')));
+    }) : [h('div', { class: 'vacio' }, 'Buscá un producto y tocalo para agregarlo.')]));
+    recalcular();
+  }
+
+  /** Misma aritmética que el servidor; igual el servidor recalcula y rechaza si no coincide. */
+  function calcular() {
+    let bruto = 0, dto = 0, valido = lineas.length > 0;
+    for (const l of lineas) {
+      const b = Math.round(redondear(cent(precioDe(l)) * (l.cantidad || 0), 4));
+      if (!(l.cantidad > 0)) valido = false;
+      if (Number.isNaN(l.valor) || (l.tipo && l.valor === null)) valido = false;
+      const d = l.tipo === 'PORCENTAJE' ? Math.round((b * (l.valor || 0)) / 100) : l.tipo === 'IMPORTE' ? cent(l.valor || 0) : 0;
+      if (d > b || d < 0) valido = false;
+      l.b = b; l.d = d; bruto += b; dto += d;
+    }
+    const g = leerNumero(global.value) || 0;
+    if (Number.isNaN(leerNumero(global.value)) || g < 0 || g > 100) valido = false;
+    const gl = Math.round(((bruto - dto) * g) / 100);
+    return { bruto, dto, global: gl, total: bruto - dto - gl, valido };
+  }
+
+  function agregarPago(importe) {
+    const medio = h('select', { 'aria-label': 'Medio de pago' }, activos('mediosPago').map((m) => h('option', { value: m.id }, m.nombre)));
+    const usados = [...pagos.querySelectorAll('select')].map((s) => s.value);
+    const libre = activos('mediosPago').find((m) => !usados.includes(m.id));
+    if (libre) medio.value = libre.id;
+    const i = h('input', { inputmode: 'decimal', 'aria-label': 'Importe', value: escribirNumero(importe), autocomplete: 'off' });
+    i.addEventListener('input', () => { pagoTocado = true; recalcular(); });
+    i.addEventListener('blur', () => normalizarCampo(i));
+    const f = h('div', { class: 'pago' }, medio, i, h('button', { class: 'cerrar', type: 'button', 'aria-label': 'Quitar pago', onclick: () => { f.remove(); pagoTocado = true; recalcular(); } }, '×'));
+    pagos.append(f);
+  }
+  const leerPagos = () => [...pagos.children].map((f) => ({ medioId: f.querySelector('select').value, importe: leerNumero(f.querySelector('input').value) }));
+
+  function recalcular() {
+    const c = calcular();
+    lineas.forEach((l) => {
+      l.neto.textContent = dinero((l.b - l.d) / 100);
+      const x = l.presentacionId && l.p.presentaciones.find((y) => y.presentacionId === l.presentacionId);
+      const falta = lineas.filter((o) => o.p === l.p).reduce((a, o) => { const y = o.presentacionId && o.p.presentaciones.find((z) => z.presentacionId === o.presentacionId); return a + (o.cantidad || 0) * (y ? y.factor : 1); }, 0) > l.p.stock;
+      l.nota.textContent = dinero(precioDe(l)) + (x ? ' · ' + numero(x.factor) + ' por ' + x.nombre : '') + ' · stock ' + numero(l.p.stock) + (falta ? ' (no alcanza)' : '');
+      l.nota.className = 'chico ' + (falta ? 'mal' : 'tenue');
+    });
+    if (!pagoTocado) {
+      if (!pagos.children.length) agregarPago(null);
+      pagos.querySelector('input').value = c.total ? escribirNumero(c.total / 100) : '';
+    }
+    const cobrado = leerPagos().reduce((a, p) => a + cent(p.importe || 0), 0);
+    const resta = c.total - cobrado;
+    const f = (t, v, clase) => h('div', { class: clase }, h('span', {}, t), h('span', {}, v));
+    totales.replaceChildren(...[c.dto || c.global ? f('Subtotal', dinero(c.bruto / 100)) : '', c.dto ? f('Descuentos por producto', '− ' + dinero(c.dto / 100)) : '',
+      c.global ? f('Descuento global', '− ' + dinero(c.global / 100)) : '', f('Total', dinero(c.total / 100), 'total'),
+      resta > 0 && lineas.length ? f('Queda a cuenta', dinero(resta / 100), 'mal') : '', resta < 0 ? f('Pagos de más', dinero(-resta / 100), 'mal') : ''].filter(Boolean));
+    boton.disabled = !c.valido;
+  }
+  global.addEventListener('input', recalcular);
+
+  boton.addEventListener('click', () => ocupar(boton, async () => {
+    const c = calcular();
+    const d = datos.leer();
+    const pg = leerPagos();
+    if (pg.some((p) => Number.isNaN(p.importe))) throw new ErrorCampo('Hay un importe de pago inválido.');
+    const r = await escribir('ventas.confirmar', {
+      ...d, observaciones: obs.value.trim() || null, clienteNombre: d.clienteId ? null : d.clienteNombre, direccionEntrega: d.entrega === 'REPARTO' ? d.direccionEntrega : null,
+      descuentoGlobalPorc: leerNumero(global.value) || 0, totalEsperado: c.total / 100, pagos: pg.filter((p) => p.importe),
+      items: lineas.map((l) => ({ productoId: l.p.productoId, presentacionId: l.presentacionId, cantidad: l.cantidad, descuentoTipo: l.tipo || null, descuentoValor: l.tipo ? l.valor : null }))
+    }, 'Venta por ' + dinero(c.total / 100)).catch((e) => {
+      if (e.codigo === 'PRECIO_CAMBIADO') { avisar(e.message, true); ir('vender'); throw new ErrorServidor({ codigo: 'CANCELADO', mensaje: 'Se recargaron los precios: armá la venta de nuevo.' }); }
+      throw e;
+    });
+    avisar('Venta ' + r.numero + ' registrada.');
+    await ir('vender');
+    if (puede('ventas.ver')) mostrarVenta(r.ventaId);
+  }));
+
+  main.replaceChildren(encabezado('Nueva venta'), h('div', { class: 'venta' },
+    h('section', { class: 'panel' }, buscador, resultados),
+    h('section', { class: 'panel' }, h('h2', {}, 'Detalle'), cajaLineas,
+      h('div', { class: 'seccion' }, datos.el),
+      h('details', {}, h('summary', {}, 'Descuento global y observaciones'), h('label', { class: 'campo' }, h('span', {}, 'Descuento global (%)'), global), h('label', { class: 'campo', style: 'margin-top:.6rem' }, h('span', {}, 'Observaciones'), obs)),
+      h('div', { class: 'seccion' }, h('h2', {}, 'Pagos'), pagos,
+        h('button', { class: 'boton simple', type: 'button', onclick: () => { pagoTocado = true; const c = calcular(); agregarPago(Math.max(0, c.total - leerPagos().reduce((a, p) => a + cent(p.importe || 0), 0)) / 100 || null); recalcular(); } }, 'Agregar otro medio'),
+        h('button', { class: 'boton simple', type: 'button', onclick: () => { pagoTocado = true; pagos.replaceChildren(); recalcular(); } }, 'Dejar todo a cuenta')),
+      totales, boton)));
+  ajustar(); buscar(); pintarLineas();
+  buscador.focus({ preventScroll: true });
+}
+
+function vistaVentas(main) {
+  const l = listado('ventas.listar', [...FILTRO_FECHAS, { k: 'q', t: 'Número o cliente' },
+    { k: 'estado', t: 'Estado', tipo: 'select', vacio: 'Todas', opciones: [{ id: 'CONFIRMADA', nombre: 'Confirmadas' }, { id: 'ANULADA', nombre: 'Anuladas' }] }], (r) => [
+    r.total ? h('p', { class: 'tenue' }, 'Ventas vigentes: ' + r.totales.ventas + ' por ' + dinero(r.totales.total) + '. Vendido a cuenta: ' + dinero(r.totales.pendiente) + '.') : null,
+    tabla([
+      { t: 'Venta', v: (v) => ['N.º ' + v.numero + ' ', v.estado === 'ANULADA' ? h('span', { class: 'marca mal' }, 'Anulada') : ''] }, { t: 'Fecha', v: (v) => fecha(v.fecha) + ' ' + hora(v.fechaHora) },
+      { t: 'Cliente', v: (v) => v.clienteNombre }, { t: 'Vendedor', v: (v) => v.usuarioNombre }, { t: 'A cuenta', der: true, v: (v) => (v.pendiente ? dinero(v.pendiente) : '') }, { t: 'Total', der: true, v: (v) => dinero(v.total) }
+    ], r.filas, { clic: (v) => mostrarVenta(v.ventaId, () => l.cargar(r.pagina)), clase: (v) => (v.estado === 'ANULADA' ? 'tachado' : ''), vacio: 'No hay ventas con esos filtros.' })]);
+  main.replaceChildren(encabezado('Ventas', puede('ventas.crear') && h('button', { class: 'boton principal', type: 'button', onclick: () => ir('vender') }, 'Nueva venta')), l.el);
+}
+
+async function mostrarVenta(ventaId, luego = () => {}) {
+  let r;
+  try { r = await llamar('ventas.detalle', { ventaId }); } catch (e) { return avisar(e.message, true); }
+  const v = r.venta;
+  const armar = () => h('div', { class: 'comprobante' },
+    E.config.marca.logo ? h('img', { src: E.config.marca.logo, alt: '' }) : null,
+    h('h2', {}, E.config.empresa.nombreComercial), h('p', { class: 'chico tenue' }, [E.config.empresa.direccion, E.config.empresa.telefono, E.config.empresa.email].filter(Boolean).join(' · ')),
+    h('div', { class: 'leyenda' }, v.estado === 'ANULADA' ? 'VENTA ANULADA' : 'COMPROBANTE INTERNO · NO VÁLIDO COMO FACTURA'),
+    h('p', {}, h('b', {}, 'Venta N.º ' + v.numero), ' · ' + fecha(v.fecha) + ' ' + hora(v.fechaHora) + ' · ' + v.canal, h('br'), 'Cliente: ' + v.clienteNombre, h('br'),
+      v.entrega === 'REPARTO' ? 'Reparto a: ' + v.direccionEntrega : 'Retira el cliente', h('br'), 'Atendió: ' + v.usuarioNombre),
+    tabla([{ t: 'Producto', v: (d) => d.productoNombre }, { t: 'Cantidad', der: true, v: (d) => numero(d.cantidad) + ' ' + d.presentacionNombre }, { t: 'Precio', der: true, v: (d) => dinero(d.precioBase) },
+      v.descuentoLineas ? { t: 'Descuento', der: true, v: (d) => (d.descuentoLinea ? '− ' + dinero(d.descuentoLinea) : '') } : null,
+      { t: 'Importe', der: true, v: (d) => dinero((cent(d.neto) + cent(d.descuentoGlobal)) / 100) }], r.lineas),
+    h('div', { class: 'totales' }, v.descuentoGlobal ? h('div', {}, h('span', {}, 'Descuento global ' + numero(v.descuentoGlobalPorc) + ' %'), h('span', {}, '− ' + dinero(v.descuentoGlobal))) : null,
+      h('div', { class: 'total' }, h('span', {}, 'Total'), h('span', {}, dinero(v.total))),
+      r.pagos.map((p) => h('div', {}, h('span', {}, p.medio), h('span', {}, dinero(p.importe)))), v.pendiente ? h('div', {}, h('b', {}, 'A cuenta corriente'), h('b', {}, dinero(v.pendiente))) : null),
+    v.observaciones ? h('p', {}, 'Observaciones: ' + v.observaciones) : null,
+    v.estado === 'ANULADA' ? h('p', { class: 'mal' }, 'Anulada por ' + v.anuladaPorNombre + '. Motivo: ' + v.anulacionMotivo) : null);
+  const d = dialogo('Venta N.º ' + v.numero, armar(), [
+    v.estado === 'CONFIRMADA' && puede('ventas.anular') ? h('button', { class: 'boton peligro', type: 'button', onclick: () => { d.close(); pedirAnulacion('la venta N.º ' + v.numero, 'ventas.anular', v.ventaId, luego); } }, 'Anular venta') : null,
+    h('button', { class: 'boton principal', type: 'button', onclick: () => { document.getElementById('impresion').replaceChildren(armar()); window.print(); } }, 'Imprimir')].filter(Boolean));
+}
+</script>
+  <script>
+/* Pantallas de gestión. */
+function encabezado(titulo, ...acciones) { return h('div', { class: 'encabezado' }, h('h1', {}, titulo), acciones); }
+const botonera = (t, fn, clase = '') => h('button', { class: 'boton ' + clase, type: 'button', onclick: fn }, t);
+
+/** Diálogo con formulario y guardado seguro. */
+function dialogoGuardar(titulo, campos, valores, accion, armar, descripcion, luego, extra) {
+  const f = formulario(campos, valores);
+  const b = botonera('Guardar', null, 'principal');
+  const d = dialogo(titulo, [f.el, extra], [botonera('Cancelar', () => d.close()), b]);
+  b.onclick = () => ocupar(b, async () => {
+    const leido = f.leer();
+    const r = await escribir(accion, armar(leido), descripcion(leido));
+    d.close(); avisar('Guardado.'); luego(r);
+  });
+  return f;
+}
+
+/* ---- Inicio ---- */
+async function vistaInicio(main) {
+  const r = await llamar('inicio.resumen');
+  const cifra = (t, v, nota, vista) => h('div', { class: 'cifra' }, h('span', {}, t), h('b', {}, v), nota ? h('span', {}, nota) : null,
+    vista && VISTAS[vista] && puedeVer(vista) ? h('button', { class: 'boton simple chico', type: 'button', style: 'min-height:30px;padding:0', onclick: () => ir(vista) }, 'Ver detalle') : null);
+  const comparar = (x, que) => (x.anterior ? (x.actual >= x.anterior ? '+' : '−') + numero(Math.abs(Math.round(((x.actual - x.anterior) / x.anterior) * 100))) + ' % contra ' + que : 'Sin ventas ' + que.replace(/^el |^la /, 'en el ').replace('en el semana', 'en la semana'));
+  const n = [];
+  if (r.stock && !r.stock.productos && puede('productos.editar')) {
+    n.push(h('section', { class: 'panel' }, h('h2', {}, 'Para empezar'), h('ol', {}, h('li', {}, 'Revisá medios de pago, socios y categorías en Configuración.'), h('li', {}, 'Cargá o importá los productos con sus precios.'), h('li', {}, 'Registrá el recuento físico inicial.')), botonera('Ir a Productos', () => ir('productos'), 'principal')));
+  }
+  if (r.ventas) n.push(h('div', { class: 'cifras' }, cifra('Ventas de hoy', dinero(r.ventas.dia.actual), comparar(r.ventas.dia, 'el día anterior'), 'ventas'), cifra('Ventas de la semana', dinero(r.ventas.semana.actual), comparar(r.ventas.semana, 'la semana anterior, mismos días')), cifra('Ventas del mes', dinero(r.ventas.mes.actual), comparar(r.ventas.mes, 'el mes anterior, mismos días'))));
+  const c = [];
+  if (r.margenMes) c.push(cifra('Margen bruto del mes', r.margenMes.margen === null ? 'No disponible' : dinero(r.margenMes.margen), r.margenMes.estado === 'PARCIAL' ? 'Parcial: faltan costos de ' + dinero(r.margenMes.ventasSinCosto) + ' vendidos' : r.margenMes.estado === 'COMPLETO' ? 'Ventas menos costo registrado' : 'Sin ventas con costo cargado'));
+  if (r.stock && 'valorCosto' in r.stock) c.push(cifra('Inventario a costo', dinero(r.stock.valorCosto), r.stock.sinCosto ? 'Parcial: ' + r.stock.sinCosto + ' productos con stock y sin costo' : 'Capital inmovilizado'));
+  if (r.deudas) c.push(cifra('Deuda de clientes', dinero(r.deudas.total), r.deudas.clientes + (r.deudas.clientes === 1 ? ' cliente' : ' clientes'), 'clientes'));
+  if ('gastosMes' in r) c.push(cifra('Gastos del mes', dinero(r.gastosMes), 'No incluye mercadería ni retiros', 'gastos'));
+  (r.retirosMes || []).forEach((x) => c.push(cifra('Retiros de ' + x.socio, dinero(x.importe), 'Este mes', 'retiros')));
+  if (c.length) n.push(h('div', { class: 'cifras' }, c));
+  if (r.stock && r.stock.productos) {
+    const alertas = [...r.stock.negativos, ...r.stock.criticos];
+    n.push(h('section', { class: 'panel' }, h('h2', {}, 'Stock para revisar'),
+      tabla([{ t: 'Producto', v: (a) => a.nombre }, { t: 'Situación', v: (a) => marcaStock(a.situacion) }, { t: 'Stock', der: true, v: (a) => numero(a.stock) }], alertas.slice(0, 15), { vacio: 'No hay productos en negativo ni por debajo de su punto de reposición.' }),
+      alertas.length > 15 ? h('p', { class: 'tenue' }, 'Y ' + (alertas.length - 15) + ' más en Productos.') : null,
+      h('p', { class: 'tenue chico' }, r.stock.sinContar ? 'Productos sin recuento inicial: ' + r.stock.sinContar + '. ' : '', r.stock.sinPrecio ? 'Sin precio de venta: ' + r.stock.sinPrecio + '.' : '')));
+  }
+  main.replaceChildren(encabezado('Inicio', puede('ventas.crear') && botonera('Nueva venta', () => ir('vender'), 'principal')), ...n);
+}
+
+const marcaStock = (s) => ({ NEGATIVO: h('span', { class: 'marca mal' }, 'Negativo'), CRITICO: h('span', { class: 'marca ojo' }, 'Reponer'), SIN_STOCK: h('span', { class: 'marca ojo' }, 'Sin stock'), NORMAL: '' }[s]);
+
+/* ---- Productos ---- */
+async function vistaProductos(main) {
+  const cat = await catalogo(true);
+  const nombreCat = Object.fromEntries(cat.categorias.map((c) => [c.categoriaId, c.nombre]));
+  const f = formulario([{ k: 'q', t: 'Buscar' }, { k: 'categoriaId', t: 'Categoría', tipo: 'select', vacio: 'Todas', opciones: cat.categorias.map((c) => ({ id: c.categoriaId, nombre: c.nombre })) },
+    { k: 'ver', t: 'Mostrar', tipo: 'select', opciones: [{ id: 'ACTIVO', nombre: 'Activos' }, { id: 'NEGATIVO', nombre: 'Stock negativo' }, { id: 'CRITICO', nombre: 'Para reponer' }, { id: 'SIN_PRECIO', nombre: 'Sin precio' }, { id: 'INACTIVO', nombre: 'Inactivos' }] }]);
+  const lugar = h('div', {});
+  let tope = 100;
+  const pintar = () => {
+    const x = f.leer();
+    const partes = normal(x.q).split(/\s+/).filter(Boolean);
+    const l = cat.productos.filter((p) => (!x.categoriaId || p.categoriaId === x.categoriaId) && partes.every((t) => normal([p.nombre, p.marca, p.sku, p.codigoBarras].join(' ')).includes(t)) &&
+      (x.ver === 'ACTIVO' || x.ver === 'INACTIVO' ? p.estado === x.ver : p.estado === 'ACTIVO' && (x.ver === 'SIN_PRECIO' ? p.precio === null && !p.presentaciones.some((y) => y.precio !== null) : p.situacion === x.ver)));
+    lugar.replaceChildren(h('p', { class: 'tenue' }, l.length + ' productos'), tabla([
+      { t: 'Producto', orden: (p) => p.nombre, v: (p) => [p.nombre, p.marca ? h('span', { class: 'tenue' }, ' · ' + p.marca) : ''] }, { t: 'Categoría', orden: (p) => nombreCat[p.categoriaId], v: (p) => nombreCat[p.categoriaId] || '' },
+      { t: 'Precio', der: true, orden: (p) => p.precio, v: (p) => { const y = p.presentaciones.find((z) => z.precio !== null && z.estado === 'ACTIVO'); return p.precio === null && y ? dinero(y.precio) + ' / ' + y.nombre : dinero(p.precio); } },
+      puede('costos.ver') ? { t: 'Costo', der: true, orden: (p) => p.costo, v: (p) => dinero(p.costo) } : null,
+      { t: 'Stock', der: true, orden: (p) => p.stock, v: (p) => [marcaStock(p.situacion), ' ' + numero(p.stock)] }
+    ], l.slice(0, tope), { clic: (p) => verProducto(p, cat), vacio: cat.productos.length ? 'Ningún producto coincide con los filtros.' : 'Todavía no hay productos. Importá una lista o creá el primero.' }),
+    l.length > tope ? h('div', { class: 'paginas' }, botonera('Mostrar más', () => { tope += 100; pintar(); })) : '');
+  };
+  f.el.addEventListener('input', pintar);
+  pintar();
+  main.replaceChildren(encabezado('Productos',
+    puede('productos.editar') && [botonera('Categorías', () => verCategorias(cat)), botonera('Importar', () => ir('importar'))], puede('stock.ajustar') && botonera('Recuento', () => ir('recuento')),
+    botonera('Movimientos', () => ir('movimientos')), puede('productos.editar') && botonera('Nuevo producto', () => editarProducto(null, cat), 'principal')), h('section', { class: 'panel' }, f.el, lugar));
+}
+
+function verProducto(p, cat) {
+  const u = E.config.unidades.find((x) => x.id === p.unidadBase);
+  const dato = (t, v) => h('div', {}, h('span', { class: 'tenue chico' }, t), h('div', {}, v || '—'));
+  const d = dialogo(p.nombre, [h('div', { class: 'grilla' }, dato('SKU', p.sku), dato('Marca', p.marca), dato('Unidad base', u && u.nombre), dato('Precio', dinero(p.precio)), puede('costos.ver') ? dato('Costo', dinero(p.costo)) : null,
+    dato('Stock', numero(p.stock)), dato('Punto de reposición', numero(p.puntoReposicion)), dato('Ubicación', p.ubicacion), dato('Descripción', p.descripcion)),
+  p.presentaciones.length ? h('div', { class: 'seccion' }, h('h2', {}, 'Presentaciones'), tabla([{ t: 'Nombre', v: (x) => x.nombre }, { t: 'Equivale a', der: true, v: (x) => numero(x.factor) }, { t: 'Precio', der: true, v: (x) => (x.precio !== null ? dinero(x.precio) : p.precio !== null ? dinero(redondear(p.precio * x.factor, 2)) + ' (calculado)' : '—') }, { t: 'Estado', v: (x) => (x.estado === 'ACTIVO' ? '' : 'Inactiva') }], p.presentaciones)) : null],
+  [puede('stock.ajustar') ? botonera('Ajustar stock', () => { d.close(); ajustarStock(p); }) : null, puede('productos.editar') ? botonera('Editar', () => { d.close(); editarProducto(p, cat); }, 'principal') : null].filter(Boolean));
+}
+
+function editarProducto(p, cat) {
+  const pres = (p ? p.presentaciones : []).map((x) => ({ ...x }));
+  const cajas = h('div', {});
+  const forms = [];
+  const sumar = (x) => {
+    const f = formulario([{ k: 'nombre', t: 'Nombre', obligatorio: true, ayuda: 'Ej.: Caja x12' }, { k: 'factor', t: 'Unidades base que contiene', tipo: 'numero', obligatorio: true },
+      { k: 'precio', t: 'Precio propio', tipo: 'numero', ayuda: 'Vacío = precio base × unidades' }, { k: 'activa', t: 'Activa', tipo: 'casilla' }], { ...x, activa: x.estado !== 'INACTIVO' });
+    forms.push({ f, x });
+    cajas.append(h('div', { class: 'linea' }, f.el, x.presentacionId ? null : h('div', {}, botonera('Quitar', (e) => { forms.splice(forms.findIndex((y) => y.f === f), 1); e.target.closest('.linea').remove(); }, 'simple'))));
+  };
+  pres.forEach(sumar);
+  const precios = puede('precios.editar'), costos = puede('costos.editar');
+  const f = dialogoGuardar(p ? 'Editar producto' : 'Nuevo producto', [
+    { k: 'nombre', t: 'Nombre', obligatorio: true, ancho: true }, { k: 'sku', t: 'SKU o código' }, { k: 'marca', t: 'Marca' },
+    { k: 'categoriaId', t: 'Categoría', tipo: 'select', vacio: 'Sin categoría', opciones: cat.categorias.filter((c) => c.estado === 'ACTIVO' || (p && p.categoriaId === c.categoriaId)).map((c) => ({ id: c.categoriaId, nombre: c.nombre })) },
+    { k: 'unidadBase', t: 'Unidad base de stock', tipo: 'select', opciones: E.config.unidades.filter((u) => u.activo || (p && p.unidadBase === u.id)) },
+    precios && { k: 'precio', t: 'Precio por unidad base', tipo: 'numero' }, costos && { k: 'costo', t: 'Costo por unidad base', tipo: 'numero', ayuda: 'Dejalo vacío si no lo conocés' },
+    { k: 'puntoReposicion', t: 'Punto de reposición', tipo: 'numero', ayuda: 'Avisa cuando el stock llega a este valor' }, { k: 'stockMinimo', t: 'Stock mínimo', tipo: 'numero' }, { k: 'stockSeguridad', t: 'Stock de seguridad', tipo: 'numero' }, { k: 'stockObjetivo', t: 'Stock objetivo', tipo: 'numero' },
+    { k: 'codigoBarras', t: 'Código de barras' }, { k: 'ubicacion', t: 'Ubicación en depósito' }, { k: 'descripcion', t: 'Descripción', tipo: 'area' }, { k: 'activo', t: 'Producto activo', tipo: 'casilla' }
+  ], p ? { ...p, activo: p.estado === 'ACTIVO' } : { activo: true }, 'productos.guardar', (v) => {
+    const { activo, ...resto } = v;
+    return { ...(precios ? {} : { precio: p ? p.precio : null }), ...resto, estado: activo ? 'ACTIVO' : 'INACTIVO', productoId: p ? p.productoId : null, version: p ? p.version : null,
+      presentaciones: forms.map(({ f: g, x }) => { const { activa, ...r } = g.leer(); return { ...r, presentacionId: x.presentacionId || null, estado: activa ? 'ACTIVO' : 'INACTIVO' }; }) };
+  }, (v) => 'Producto ' + v.nombre, () => ir('productos'), h('div', { class: 'seccion' }, h('h2', {}, 'Otras presentaciones'), h('p', { class: 'tenue chico' }, 'Packs, cajas o bultos. El stock siempre se lleva en la unidad base.'), cajas, botonera('Agregar presentación', () => sumar({}))));
+  return f;
+}
+
+function ajustarStock(p) {
+  const u = E.config.unidades.find((x) => x.id === p.unidadBase);
+  dialogoGuardar('Ajustar stock: ' + p.nombre, [
+    { k: 'tipo', t: 'Tipo', tipo: 'select', opciones: [{ id: 'AJUSTE_ENTRADA', nombre: 'Entrada' }, { id: 'AJUSTE_SALIDA', nombre: 'Salida' }, { id: 'MERMA', nombre: 'Merma o rotura' }, { id: 'VENCIMIENTO', nombre: 'Vencimiento' }] },
+    { k: 'cantidad', t: 'Cantidad', tipo: 'numero', obligatorio: true }, { k: 'presentacionId', t: 'Presentación', tipo: 'select', vacio: u ? u.nombre : 'Unidad base', opciones: p.presentaciones.filter((x) => x.estado === 'ACTIVO').map((x) => ({ id: x.presentacionId, nombre: x.nombre })) },
+    { k: 'motivo', t: 'Motivo', obligatorio: true, ancho: true }
+  ], {}, 'stock.ajustar', (v) => ({ ...v, productoId: p.productoId }), () => 'Ajuste de ' + p.nombre, () => ir('productos'), h('p', { class: 'tenue' }, 'Stock actual: ' + numero(p.stock) + '. Si contaste la mercadería, usá Recuento.'));
+}
+
+function verCategorias(cat) {
+  const editar = (c) => { d.close(); dialogoGuardar(c ? 'Editar categoría' : 'Nueva categoría', [{ k: 'nombre', t: 'Nombre', obligatorio: true }, { k: 'padreId', t: 'Depende de', tipo: 'select', vacio: 'Ninguna', opciones: cat.categorias.filter((x) => !x.padreId && x !== c).map((x) => ({ id: x.categoriaId, nombre: x.nombre })) }, { k: 'activa', t: 'Activa', tipo: 'casilla' }],
+    c ? { ...c, activa: c.estado === 'ACTIVO' } : { activa: true }, 'categorias.guardar', (v) => ({ nombre: v.nombre, padreId: v.padreId, estado: v.activa ? 'ACTIVO' : 'INACTIVO', categoriaId: c ? c.categoriaId : null }), (v) => 'Categoría ' + v.nombre, () => ir('productos')); };
+  const d = dialogo('Categorías', tabla([{ t: 'Nombre', v: (c) => c.nombre }, { t: 'Depende de', v: (c) => { const x = cat.categorias.find((y) => y.categoriaId === c.padreId); return x ? x.nombre : ''; } }, { t: 'Estado', v: (c) => (c.estado === 'ACTIVO' ? 'Activa' : 'Inactiva') }], cat.categorias, { clic: editar, vacio: 'No hay categorías.' }), [botonera('Nueva categoría', () => editar(null), 'principal')]);
+}
+
+async function vistaRecuento(main) {
+  const cat = await catalogo(true);
+  const f = formulario([{ k: 'q', t: 'Buscar producto' }, { k: 'motivo', t: 'Motivo del recuento', ayuda: 'Obligatorio para productos que ya tenían movimientos' }]);
+  const contados = new Map();
+  const lugar = h('div', {});
+  const cuenta = h('span', { class: 'tenue' });
+  const refrescar = () => { cuenta.textContent = contados.size + ' productos contados'; };
+  const pintar = () => {
+    const partes = normal(f.controles.q.i.value).split(/\s+/).filter(Boolean);
+    const l = cat.productos.filter((p) => p.estado === 'ACTIVO' && partes.every((t) => normal([p.nombre, p.marca, p.sku].join(' ')).includes(t)));
+    lugar.replaceChildren(tabla([{ t: 'Producto', v: (p) => [p.nombre, p.marca ? h('span', { class: 'tenue' }, ' · ' + p.marca) : ''] }, { t: 'Stock registrado', der: true, v: (p) => (p.contado ? numero(p.stock) : 'Sin inventario') },
+      { t: 'Contado (unidad base)', der: true, v: (p) => {
+        const i = h('input', { inputmode: 'decimal', style: 'max-width:130px;text-align:right', 'aria-label': 'Cantidad contada de ' + p.nombre, value: contados.get(p.productoId) || '', autocomplete: 'off' });
+        i.addEventListener('input', () => { if (i.value.trim()) contados.set(p.productoId, i.value); else contados.delete(p.productoId); refrescar(); });
+        i.addEventListener('blur', () => normalizarCampo(i));
+        return i;
+      } }], l.slice(0, 200), { vacio: 'No hay productos para contar.' }), l.length > 200 ? h('p', { class: 'tenue' }, 'Se muestran 200 de ' + l.length + '. Usá el buscador para ver el resto; lo ya escrito se conserva.') : '');
+  };
+  f.controles.q.i.addEventListener('input', pintar);
+  const b = botonera('Guardar recuento', null, 'principal');
+  b.onclick = () => ocupar(b, async () => {
+    const items = [...contados].map(([productoId, v]) => ({ productoId, contado: leerNumero(v) }));
+    if (items.some((x) => Number.isNaN(x.contado))) throw new ErrorCampo('Hay cantidades que no son números.');
+    if (!items.length) throw new ErrorCampo('Ingresá al menos una cantidad.');
+    if (items.length > 300) throw new ErrorCampo('Guardá de a 300 productos como máximo.');
+    const r = await escribir('stock.contar', { items, motivo: f.controles.motivo.i.value.trim() || null }, 'Recuento de ' + items.length + ' productos');
+    avisar('Recuento guardado: ' + r.productos + ' productos actualizados.'); ir('productos');
+  });
+  main.replaceChildren(encabezado('Recuento de inventario', cuenta, b), h('p', { class: 'tenue' }, 'Escribí lo que contaste. Los productos que dejes en blanco no cambian. El primer recuento queda como inventario inicial.'), h('section', { class: 'panel' }, f.el, lugar));
+  pintar(); refrescar();
+}
+
+const TIPOS_MOV = { INVENTARIO_INICIAL: 'Inventario inicial', RECUENTO: 'Recuento', AJUSTE_ENTRADA: 'Ajuste: entrada', AJUSTE_SALIDA: 'Ajuste: salida', MERMA: 'Merma', VENCIMIENTO: 'Vencimiento', VENTA: 'Venta', ANULACION_VENTA: 'Anulación de venta' };
+async function vistaMovimientos(main) {
+  const cat = await catalogo();
+  const l = listado('stock.movimientos', [...FILTRO_FECHAS, { k: 'productoId', t: 'Producto', tipo: 'select', vacio: 'Todos', opciones: cat.productos.map((p) => ({ id: p.productoId, nombre: p.nombre + (p.marca ? ' · ' + p.marca : '') })) }, { k: 'tipo', t: 'Tipo', tipo: 'select', vacio: 'Todos', opciones: Object.entries(TIPOS_MOV).map(([id, nombre]) => ({ id, nombre })) }],
+    (r) => tabla([{ t: 'Producto', v: (m) => m.producto }, { t: 'Fecha', v: (m) => fecha(m.fecha) + ' ' + hora(m.fechaHora) }, { t: 'Tipo', v: (m) => TIPOS_MOV[m.tipo] || m.tipo }, { t: 'Cantidad', der: true, v: (m) => numero(m.cantidad) + ' ' + (m.factor === 1 ? '' : m.unidad) }, { t: 'En unidad base', der: true, v: (m) => (m.cantidadBase > 0 ? '+' : '') + numero(m.cantidadBase) }, { t: 'Quedó', der: true, v: (m) => numero(m.stockPosterior) }, { t: 'Motivo', v: (m) => m.motivo || '' }, { t: 'Usuario', v: (m) => m.usuario }], r.filas, { vacio: 'No hay movimientos con esos filtros.' }));
+  const b = botonera('Verificar stock', null);
+  b.onclick = () => ocupar(b, async () => { const r = await llamar('stock.verificar'); dialogo('Verificación de stock', r.diferencias.length ? tabla([{ t: 'Producto', v: (x) => x.producto }, { t: 'Guardado', der: true, v: (x) => numero(x.guardado) }, { t: 'Según movimientos', der: true, v: (x) => numero(x.reconstruido) }], r.diferencias) : h('p', {}, 'Los ' + r.revisados + ' productos coinciden con la suma de sus movimientos.'), [], true); });
+  main.replaceChildren(encabezado('Movimientos de stock', puede('stock.ajustar') && b), l.el);
+}
+
+/* ---- Importación ---- */
+const COLUMNAS_IMP = { sku: ['sku', 'codigo'], nombre: ['nombre', 'producto'], marca: ['marca'], categoria: ['categoria', 'rubro'], descripcion: ['descripcion', 'detalle'], unidad: ['unidad', 'unidad base'], precio: ['precio', 'precio de venta', 'precio unidad'], costo: ['costo'], presentacion: ['presentacion'], equivalencia: ['equivalencia', 'unidades por bulto'], precioPresentacion: ['precio presentacion', 'precio de la presentacion'] };
+
+/** CSV o tabla pegada desde Excel. Detecta separador y respeta comillas. */
+function leerPlanilla(texto) {
+  const primera = texto.split('\n')[0];
+  const sep = ['\t', ';', ','].sort((a, b) => primera.split(b).length - primera.split(a).length)[0];
+  const filas = [[]];
+  let campo = '', comillas = false;
+  for (let i = 0; i < texto.length; i++) {
+    const c = texto[i];
+    if (comillas) { if (c === '"' && texto[i + 1] === '"') { campo += '"'; i++; } else if (c === '"') comillas = false; else campo += c; }
+    else if (c === '"' && !campo) comillas = true;
+    else if (c === sep) { filas[filas.length - 1].push(campo); campo = ''; }
+    else if (c === '\n') { filas[filas.length - 1].push(campo); campo = ''; filas.push([]); }
+    else if (c !== '\r') campo += c;
+  }
+  filas[filas.length - 1].push(campo);
+  const util = filas.filter((f) => f.some((x) => x.trim()));
+  if (util.length < 2) throw new ErrorCampo('Pegá una fila de títulos y al menos un producto.');
+  const cab = util[0].map((t) => { const x = normal(t.replace(/^\uFEFF/, '')).trim(); return (Object.entries(COLUMNAS_IMP).find(([, n]) => n.includes(x)) || [])[0]; });
+  if (!cab.includes('nombre')) throw new ErrorCampo('Falta la columna Nombre.');
+  return { ignoradas: util[0].filter((_, i) => !cab[i]), filas: util.slice(1).map((f) => {
+    const o = {};
+    cab.forEach((k, i) => { if (!k) return; const v = (f[i] || '').trim(); if (!v) return; if (['precio', 'costo', 'equivalencia', 'precioPresentacion'].includes(k)) { const n = leerNumero(v); o[k] = Number.isNaN(n) ? v : n; } else o[k] = v; });
+    return o;
+  }) };
+}
+
+function vistaImportar(main) {
+  const area = h('textarea', { style: 'min-height:170px', 'aria-label': 'Productos a importar', placeholder: 'Nombre\tMarca\tCategoría\tUnidad\tPrecio' });
+  const archivo = h('input', { type: 'file', accept: '.csv,.tsv,.txt' });
+  archivo.addEventListener('change', async () => { if (archivo.files[0]) area.value = await archivo.files[0].text(); });
+  const lugar = h('div', {});
+  const b = botonera('Revisar', null, 'principal');
+  b.onclick = () => ocupar(b, async () => {
+    const { filas, ignoradas } = leerPlanilla(area.value);
+    if (filas.length > 300) throw new ErrorCampo('Importá de a 300 productos como máximo.');
+    const r = await llamar('productos.revisarImportacion', { filas });
+    const buenas = r.filter((x) => !x.errores.length);
+    const imp = botonera('Importar ' + buenas.length + ' productos', null, 'principal');
+    imp.disabled = !buenas.length;
+    imp.onclick = () => ocupar(imp, async () => { const x = await escribir('productos.importar', { filas: buenas.map((y) => filas[y.linea - 1]) }, 'Importación de ' + buenas.length + ' productos'); avisar(x.importados + ' productos importados.'); ir('productos'); });
+    lugar.replaceChildren(h('section', { class: 'panel' }, h('h2', {}, 'Revisión: ' + buenas.length + ' listos, ' + (r.length - buenas.length) + ' con errores'),
+      ignoradas.length ? h('p', { class: 'tenue' }, 'Columnas que no se importan: ' + ignoradas.join(', ') + '.') : null, r.length > buenas.length ? h('p', {}, 'Las filas con errores no se importan. Corregilas arriba y revisá de nuevo, o importá solo las demás.') : null,
+      tabla([{ t: 'Producto', v: (x) => filas[x.linea - 1].nombre || '(sin nombre)' }, { t: 'Fila', v: (x) => x.linea + 1 }, { t: 'Marca', v: (x) => filas[x.linea - 1].marca || '' }, { t: 'Precio', der: true, v: (x) => (x.producto && x.producto.precio !== null ? dinero(x.producto.precio) : '—') },
+        { t: 'Presentación', v: (x) => (x.presentacion ? x.presentacion.nombre + ' (' + numero(x.presentacion.factor) + ')' + (x.presentacion.precio !== null ? ' ' + dinero(x.presentacion.precio) : '') : '') },
+        { t: 'Resultado', v: (x) => (x.errores.length ? h('span', { class: 'mal' }, x.errores.join(' ')) : x.advertencias.length ? h('span', { class: 'marca ojo', style: 'white-space:normal' }, x.advertencias.join(' ')) : h('span', { class: 'marca bien' }, 'Listo')) }], r), h('div', { class: 'paginas' }, imp)));
+  });
+  main.replaceChildren(encabezado('Importar productos', botonera('Volver', () => ir('productos'))), h('section', { class: 'panel' },
+    h('p', {}, 'Pegá la tabla copiada de Excel o Google Sheets, con títulos en la primera fila, o elegí un archivo CSV. Nada se guarda hasta que confirmes la revisión.'),
+    h('p', { class: 'tenue chico' }, 'Columnas: Nombre (obligatoria), Marca, Categoría, SKU, Unidad, Precio, Costo, Descripción, Presentación, Equivalencia y Precio presentación.'), area, h('div', { class: 'fila', style: 'margin-top:.8rem' }, h('div', { class: 'crece' }, archivo), b)), lugar);
+}
+
+/* ---- Clientes ---- */
+async function vistaClientes(main) {
+  const todos = await llamar('clientes.listar');
+  const f = formulario([{ k: 'q', t: 'Buscar' }, { k: 'ver', t: 'Mostrar', tipo: 'select', opciones: [{ id: 'ACTIVO', nombre: 'Activos' }, { id: 'DEUDA', nombre: 'Con deuda' }, { id: 'INACTIVO', nombre: 'Inactivos' }] }]);
+  const lugar = h('div', {});
+  const pintar = () => {
+    const x = f.leer();
+    const l = todos.filter((c) => (x.ver === 'DEUDA' ? c.saldo > 0 : c.estado === x.ver) && normal(c.nombre + ' ' + (c.telefono || '')).includes(normal(x.q)));
+    const deuda = l.reduce((a, c) => a + cent(Math.max(0, c.saldo)), 0) / 100;
+    lugar.replaceChildren(h('p', { class: 'tenue' }, l.length + ' clientes. Deuda total: ' + dinero(deuda) + '.'), tabla([{ t: 'Cliente', orden: (c) => c.nombre, v: (c) => c.nombre }, { t: 'Teléfono', v: (c) => c.telefono || '' }, { t: 'Límite', der: true, orden: (c) => c.limiteCredito, v: (c) => (c.limiteCredito === null ? '' : dinero(c.limiteCredito)) },
+      { t: 'Saldo', der: true, orden: (c) => c.saldo, v: (c) => [c.excedido ? h('span', { class: 'marca mal' }, 'Supera el límite') : '', ' ', c.saldo < 0 ? 'A favor ' + dinero(-c.saldo) : dinero(c.saldo)] }], l, { clic: (c) => verCuenta(c.clienteId), vacio: todos.length ? 'Ningún cliente coincide.' : 'Todavía no hay clientes registrados.' }));
+  };
+  f.el.addEventListener('input', pintar); pintar();
+  main.replaceChildren(encabezado('Clientes', puede('clientes.editar') && botonera('Nuevo cliente', () => editarCliente(null), 'principal')), h('section', { class: 'panel' }, f.el, lugar));
+}
+
+function editarCliente(c) {
+  dialogoGuardar(c ? 'Editar cliente' : 'Nuevo cliente', [{ k: 'nombre', t: 'Nombre o razón social', obligatorio: true, ancho: true }, { k: 'telefono', t: 'Teléfono' }, { k: 'email', t: 'Correo', tipo: 'email' }, { k: 'direccion', t: 'Dirección de entrega', ancho: true },
+    puede('clientes.credito') && { k: 'limiteCredito', t: 'Límite de crédito', tipo: 'numero', ayuda: 'Vacío = sin límite. Superarlo avisa, no bloquea.' }, { k: 'observaciones', t: 'Observaciones', tipo: 'area' }, { k: 'activo', t: 'Cliente activo', tipo: 'casilla' }],
+  c ? { ...c, activo: c.estado === 'ACTIVO' } : { activo: true }, 'clientes.guardar', ({ activo, ...v }) => ({ limiteCredito: c ? c.limiteCredito : null, ...v, estado: activo ? 'ACTIVO' : 'INACTIVO', clienteId: c ? c.clienteId : null, version: c ? c.version : null }), (v) => 'Cliente ' + v.nombre, () => ir('clientes'));
+}
+
+async function verCuenta(clienteId, pagina = 1) {
+  let r;
+  try { r = await llamar('clientes.cuenta', { clienteId, pagina }); } catch (e) { return avisar(e.message, true); }
+  const c = r.cliente;
+  const volver = () => { ir('clientes'); verCuenta(clienteId); };
+  const T = { CARGO: 'Venta a cuenta', PAGO: 'Cobro', ANULACION_CARGO: 'Anulación de venta', ANULACION_PAGO: 'Anulación de cobro' };
+  const d = dialogo(c.nombre, [h('div', { class: 'totales', style: 'border:0;margin:0;padding:0 0 .8rem' }, h('div', { class: 'total' }, h('span', {}, c.saldo < 0 ? 'Saldo a favor' : 'Debe'), h('span', { class: c.saldo > 0 ? 'mal' : '' }, dinero(Math.abs(c.saldo)))), c.limiteCredito !== null ? h('div', {}, h('span', {}, 'Límite de crédito'), h('span', {}, dinero(c.limiteCredito))) : null),
+    tabla([{ t: 'Movimiento', v: (m) => (T[m.tipo] || m.tipo) + (m.numero ? ' N.º ' + m.numero : '') + (m.medios ? ' (' + m.medios + ')' : '') }, { t: 'Fecha', v: (m) => fecha(m.fecha) }, { t: 'Importe', der: true, v: (m) => (m.importe > 0 ? '+' : '−') + ' ' + dinero(Math.abs(m.importe)) }, { t: 'Saldo', der: true, v: (m) => dinero(m.saldoPosterior) },
+      puede('cobros.anular') ? { t: '', v: (m) => (m.tipo === 'PAGO' && m.refEstado === 'CONFIRMADO' ? botonera('Anular', () => { d.close(); pedirAnulacion('el cobro N.º ' + m.numero, 'cobros.anular', m.refId, volver); }, 'simple mal') : '') } : null], r.filas, { vacio: 'Sin movimientos. Se registran al vender a cuenta.' }),
+    r.paginas > 1 ? h('div', { class: 'paginas' }, pagina > 1 ? botonera('Más recientes', () => { d.close(); verCuenta(clienteId, pagina - 1); }) : null, pagina < r.paginas ? botonera('Anteriores', () => { d.close(); verCuenta(clienteId, pagina + 1); }) : null) : null],
+  [puede('clientes.editar') ? botonera('Editar datos', () => { d.close(); editarCliente(c); }) : null, puede('cobros.crear') ? botonera('Registrar cobro', () => { d.close(); cobrar(c, volver); }, 'principal') : null].filter(Boolean));
+}
+
+function cobrar(c, luego) {
+  dialogoGuardar('Cobro a ' + c.nombre, [{ k: 'medioId', t: 'Medio de pago', tipo: 'select', opciones: activos('mediosPago') }, { k: 'importe', t: 'Importe', tipo: 'numero', obligatorio: true }, { k: 'medio2', t: 'Segundo medio (opcional)', tipo: 'select', vacio: 'Ninguno', opciones: activos('mediosPago') }, { k: 'importe2', t: 'Importe del segundo medio', tipo: 'numero' }, { k: 'observaciones', t: 'Observaciones', ancho: true }],
+    { importe: c.saldo > 0 ? c.saldo : null }, 'cobros.registrar', (v) => {
+      if (!!v.medio2 !== !!v.importe2) throw new ErrorCampo('Completá medio e importe del segundo pago, o dejá ambos vacíos.');
+      return { clienteId: c.clienteId, observaciones: v.observaciones, pagos: [{ medioId: v.medioId, importe: v.importe }, v.medio2 && { medioId: v.medio2, importe: v.importe2 }].filter(Boolean) };
+    }, () => 'Cobro a ' + c.nombre, luego, h('p', { class: 'tenue' }, 'Deuda actual: ' + dinero(c.saldo) + '. Podés registrar un pago parcial.'));
+}
+
+/* ---- Dinero ---- */
+const TIPOS_DINERO = { COBRO_VENTA: 'Venta', COBRO_CUENTA: 'Cobro de cuenta', GASTO: 'Gasto', RETIRO: 'Retiro' };
+function vistaCaja(main) {
+  const l = listado('caja.movimientos', [...FILTRO_FECHAS, { k: 'medioId', t: 'Medio', tipo: 'select', vacio: 'Todos', opciones: E.config.mediosPago }], (r) => [
+    h('div', { class: 'cifras' }, r.saldos.map((s) => h('div', { class: 'cifra' }, h('span', {}, s.medio), h('b', { class: s.saldo < 0 ? 'mal' : '' }, dinero(s.saldo))))),
+    h('p', { class: 'tenue chico' }, 'Saldos según lo registrado en el sistema desde el inicio, por separado para cada medio. No incluyen dinero previo ni comisiones de tarjetas.'),
+    tabla([{ t: 'Movimiento', v: (m) => (m.tipo.startsWith('ANULACION_') ? 'Anulación: ' + (TIPOS_DINERO[m.tipo.slice(10)] || '').toLowerCase() : TIPOS_DINERO[m.tipo] || m.tipo) }, { t: 'Fecha', v: (m) => fecha(m.fecha) }, { t: 'Detalle', v: (m) => m.detalle || '' }, { t: 'Medio', v: (m) => m.medio }, { t: 'Usuario', v: (m) => m.usuario }, { t: 'Importe', der: true, v: (m) => h('span', { class: m.importe < 0 ? 'mal' : 'bien' }, dinero(m.importe)) }], r.filas, { vacio: 'No hay movimientos de dinero.' })]);
+  main.replaceChildren(encabezado('Caja y movimientos'), l.el);
+}
+
+function vistaGastos(main) {
+  const l = listado('gastos.listar', FILTRO_FECHAS, (r) => [h('p', { class: 'tenue' }, 'Total vigente: ' + dinero(r.suma)),
+    tabla([{ t: 'Concepto', v: (g) => g.concepto }, { t: 'Fecha', v: (g) => fecha(g.fecha) }, { t: 'Categoría', v: (g) => g.categoria }, { t: 'Medio', v: (g) => g.medio }, { t: 'Usuario', v: (g) => g.usuario }, { t: 'Importe', der: true, v: (g) => dinero(g.importe) },
+      { t: '', v: (g) => (g.estado === 'CONFIRMADO' ? botonera('Anular', () => pedirAnulacion('el gasto ' + g.concepto, 'gastos.anular', g.gastoId, () => l.cargar(r.pagina)), 'simple mal') : h('span', { class: 'marca mal' }, 'Anulado')) }], r.filas, { clase: (g) => (g.estado === 'ANULADO' ? 'tachado' : ''), vacio: 'No hay gastos registrados.' })]);
+  main.replaceChildren(encabezado('Gastos', botonera('Registrar gasto', () => dialogoGuardar('Registrar gasto', [{ k: 'concepto', t: 'Concepto', obligatorio: true, ancho: true }, { k: 'categoriaId', t: 'Categoría', tipo: 'select', opciones: activos('categoriasGasto') }, { k: 'importe', t: 'Importe', tipo: 'numero', obligatorio: true }, { k: 'medioId', t: 'Medio de pago', tipo: 'select', opciones: activos('mediosPago') }, { k: 'fecha', t: 'Fecha', tipo: 'fecha', ayuda: 'Vacía = hoy' }, { k: 'observaciones', t: 'Observaciones', tipo: 'area' }], {}, 'gastos.registrar', (v) => v, (v) => 'Gasto ' + v.concepto, () => l.cargar(),
+    h('p', { class: 'tenue chico' }, 'No cargues acá compras de mercadería: son costo de productos, no gasto operativo.')), 'principal')), l.el);
+}
+
+function vistaRetiros(main) {
+  const l = listado('retiros.listar', FILTRO_FECHAS, (r) => [
+    tabla([{ t: 'Socio', v: (s) => s.socio }, ...r.meses.map((m, i) => ({ t: m.split('-').reverse().join('/'), der: true, v: (s) => dinero(s.meses[i]) })), { t: 'En el período', der: true, v: (s) => dinero(s.periodo) }, { t: 'Acumulado', der: true, v: (s) => h('b', {}, dinero(s.acumulado)) }], r.socios),
+    h('p', {}, 'Diferencia entre socios: ' + dinero(r.diferencia.periodo) + ' en el período y ' + dinero(r.diferencia.acumulado) + ' acumulada.'), h('h2', { class: 'seccion' }, 'Detalle'),
+    tabla([{ t: 'Socio', v: (x) => x.socio }, { t: 'Fecha', v: (x) => fecha(x.fecha) }, { t: 'Medio', v: (x) => x.medio }, { t: 'Nota', v: (x) => x.nota || '' }, { t: 'Registró', v: (x) => x.usuario }, { t: 'Importe', der: true, v: (x) => dinero(x.importe) },
+      { t: '', v: (x) => (x.estado === 'CONFIRMADO' ? botonera('Anular', () => pedirAnulacion('el retiro de ' + x.socio, 'retiros.anular', x.retiroId, () => l.cargar(r.pagina)), 'simple mal') : h('span', { class: 'marca mal' }, 'Anulado')) }], r.filas, { clase: (x) => (x.estado === 'ANULADO' ? 'tachado' : ''), vacio: 'No hay retiros registrados.' })]);
+  main.replaceChildren(encabezado('Retiros de socios', botonera('Registrar retiro', () => dialogoGuardar('Registrar retiro', [{ k: 'socioId', t: 'Socio', tipo: 'select', opciones: activos('socios') }, { k: 'importe', t: 'Importe', tipo: 'numero', obligatorio: true }, { k: 'medioId', t: 'Sale de', tipo: 'select', opciones: activos('mediosPago') }, { k: 'fecha', t: 'Fecha', tipo: 'fecha', ayuda: 'Vacía = hoy' }, { k: 'nota', t: 'Nota (opcional)', ancho: true }], {}, 'retiros.registrar', (v) => v, () => 'Retiro de socio', () => l.cargar()), 'principal')), l.el);
+}
+
+/* ---- Administración ---- */
+async function vistaUsuarios(main) {
+  const r = await llamar('usuarios.listar');
+  const editar = (u) => {
+    const actuales = u ? u.permisos : r.roles.OPERADOR;
+    const checks = Object.entries(r.permisos).map(([p, t]) => ({ p, el: h('label', { class: 'casilla' }, h('input', { type: 'checkbox', checked: actuales.includes(p) }), t) }));
+    const caja = h('div', { class: 'seccion' }, h('h2', {}, 'Permisos del operador'), h('div', { class: 'grilla' }, checks.map((c) => c.el)));
+    const f = dialogoGuardar(u ? 'Editar usuario' : 'Autorizar usuario', [!u && { k: 'email', t: 'Cuenta de Google', tipo: 'email', obligatorio: true, ancho: true, ayuda: 'Una cuenta @gmail.com o de Google Workspace. Ingresa con su propia contraseña de Google.' }, { k: 'nombre', t: 'Nombre', obligatorio: true }, { k: 'rol', t: 'Rol', tipo: 'select', opciones: [{ id: 'OPERADOR', nombre: 'Operador' }, { id: 'ADMINISTRADOR', nombre: 'Administrador' }] }, { k: 'activo', t: 'Acceso habilitado', tipo: 'casilla' }],
+      u ? { ...u, activo: u.estado === 'ACTIVO' } : { activo: true }, 'usuarios.guardar', ({ activo, ...v }) => ({ ...v, estado: activo ? 'ACTIVO' : 'INACTIVO', membresiaId: u ? u.membresiaId : null, permisos: v.rol === 'OPERADOR' ? checks.filter((c) => c.el.firstChild.checked).map((c) => c.p) : null }), (v) => 'Usuario ' + v.nombre, () => ir('usuarios'), caja);
+    const ver = () => { caja.hidden = f.controles.rol.i.value !== 'OPERADOR'; };
+    f.controles.rol.i.addEventListener('change', ver); ver();
+  };
+  main.replaceChildren(encabezado('Usuarios', botonera('Autorizar usuario', () => editar(null), 'principal')), h('section', { class: 'panel' }, tabla([{ t: 'Nombre', v: (u) => u.nombre + (u.soyYo ? ' (vos)' : '') }, { t: 'Cuenta', v: (u) => u.email }, { t: 'Rol', v: (u) => (u.rol === 'ADMINISTRADOR' ? 'Administrador' : 'Operador') }, { t: 'Estado', v: (u) => (u.estado === 'ACTIVO' ? 'Habilitado' : h('span', { class: 'marca mal' }, 'Sin acceso')) }], r.filas, { clic: editar })));
+}
+
+function vistaConfiguracion(main) {
+  const c = E.config;
+  const guardar = (b, clave, armar) => ocupar(b, async () => { E.config = await escribir('config.guardar', { [clave]: await armar() }, 'Configuración'); avisar('Configuración guardada.'); aplicarMarca(); ir('configuracion'); });
+  const seccion = (titulo, clave, cuerpo, armar) => { const b = botonera('Guardar', null, 'principal'); b.onclick = () => guardar(b, clave, armar); return h('section', { class: 'panel' }, h('h2', {}, titulo), cuerpo, h('div', { style: 'margin-top:.9rem' }, b)); };
+  const fe = formulario([{ k: 'nombreComercial', t: 'Nombre comercial', obligatorio: true }, { k: 'telefono', t: 'Teléfono' }, { k: 'email', t: 'Correo', tipo: 'email' }, { k: 'direccion', t: 'Dirección' }], c.empresa);
+  const fm = formulario([{ k: 'colorPrimario', t: 'Color principal', tipo: 'color' }, { k: 'colorSecundario', t: 'Color secundario', tipo: 'color' }], c.marca);
+  let logo = c.marca.logo;
+  const vista = h('div', {});
+  const pintarLogo = () => vista.replaceChildren(logo ? h('img', { src: logo, alt: 'Logo actual', style: 'max-height:90px;max-width:220px' }) : h('span', { class: 'tenue' }, 'Sin logo'), logo ? botonera('Quitar logo', () => { logo = ''; pintarLogo(); }, 'simple') : '');
+  pintarLogo();
+  const archivo = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp' });
+  archivo.addEventListener('change', async () => { try { logo = await reducirImagen(archivo.files[0]); pintarLogo(); } catch (e) { avisar('No se pudo leer la imagen.', true); } });
+  const fv = formulario([{ k: 'descuentoMaxPorc', t: 'Descuento máximo sin permiso especial (%)', tipo: 'numero', obligatorio: true, ayuda: 'Suma del descuento por producto y el global. Con 0, solo descuenta quien tenga el permiso.' }], c.ventas);
+  const listas = [['mediosPago', 'Medios de pago'], ['socios', 'Socios'], ['categoriasGasto', 'Categorías de gasto'], ['canales', 'Canales de venta'], ['unidades', 'Unidades base']].map(([clave, titulo]) => {
+    const filas = [];
+    const caja = h('div', {});
+    const sumar = (x) => { const n = h('input', { value: x.nombre || '', 'aria-label': 'Nombre' }); const a = h('input', { type: 'checkbox', checked: x.activo !== false }); filas.push({ x, n, a }); caja.append(h('div', { class: 'fila', style: 'align-items:center;margin-bottom:.4rem' }, h('div', { class: 'crece' }, n), h('label', { class: 'casilla' }, a, 'Activo'))); };
+    c[clave].forEach(sumar);
+    return seccion(titulo, clave, [caja, botonera('Agregar', () => sumar({}), 'simple')], () => filas.filter((f) => f.x.id || f.n.value.trim()).map((f) => ({ id: f.x.id || null, nombre: f.n.value.trim(), activo: f.a.checked })));
+  });
+  main.replaceChildren(encabezado('Configuración'), seccion('Empresa', 'empresa', fe.el, () => fe.leer()), seccion('Identidad visual', 'marca', [fm.el, h('div', { class: 'seccion' }, h('label', { class: 'campo' }, h('span', {}, 'Logo'), archivo), vista)], () => ({ ...fm.leer(), logo })), seccion('Ventas', 'ventas', fv.el, () => fv.leer()), ...listas);
+}
+
+/** Achica el logo para que entre en una celda (máx. 40.000 caracteres). */
+async function reducirImagen(archivo) {
+  const img = await createImageBitmap(archivo);
+  for (let lado = 320; lado >= 60; lado = Math.round(lado * 0.8)) {
+    const k = Math.min(1, lado / Math.max(img.width, img.height));
+    const c = h('canvas', { width: Math.round(img.width * k), height: Math.round(img.height * k) });
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    const url = c.toDataURL('image/png');
+    if (url.length <= 40000) return url;
+  }
+  throw new Error('imagen');
+}
+
+function vistaAuditoria(main) {
+  const legible = (t) => (t || '').toLowerCase().replace(/_/g, ' ');
+  const l = listado('auditoria.listar', [...FILTRO_FECHAS, { k: 'q', t: 'Acción, usuario o identificador' }], (r) => tabla([{ t: 'Acción', v: (a) => legible(a.accion) }, { t: 'Fecha', v: (a) => fecha(a.fecha) + ' ' + hora(a.fechaHora) }, { t: 'Usuario', v: (a) => a.usuarioEmail }, { t: 'Sobre', v: (a) => a.entidad }, { t: 'Motivo', v: (a) => a.motivo || '' }, { t: 'Resultado', v: (a) => (a.resultado === 'OK' ? '' : h('span', { class: 'marca mal' }, 'Denegado')) }], r.filas, {
+    clic: (a) => { const j = (t, v) => (v ? [h('h2', { class: 'seccion' }, t), h('pre', { style: 'white-space:pre-wrap;overflow-wrap:anywhere;margin:0' }, (() => { try { return JSON.stringify(JSON.parse(v), null, 2); } catch (e) { return v; } })())] : null); dialogo(legible(a.accion), [h('p', {}, a.usuarioEmail + ' · ' + fecha(a.fecha) + ' ' + hora(a.fechaHora) + ' · ' + a.entidadId), j('Antes', a.antes), j('Después', a.despues)], []); }, vacio: 'No hay registros con esos filtros.' }));
+  main.replaceChildren(encabezado('Auditoría'), l.el);
+}
+
+async function vistaPlataforma(main) {
+  const r = await llamar('plataforma.empresas');
+  const alta = () => dialogoPlataforma();
+  main.replaceChildren(encabezado('Empresas de la plataforma', botonera('Nueva empresa', alta, 'principal')), h('section', { class: 'panel' }, tabla([{ t: 'Empresa', v: (e) => e.nombre }, { t: 'Identificador', v: (e) => e.slug }, { t: 'Usuarios', der: true, v: (e) => e.usuarios }, { t: 'Estado', v: (e) => ({ ACTIVA: 'Activa', INACTIVA: h('span', { class: 'marca mal' }, 'Inactiva'), CREANDO: h('span', { class: 'marca ojo' }, 'Incompleta') }[e.estado]) },
+    { t: '', v: (e) => { const b = botonera('Verificar y reparar', null, 'simple'); b.onclick = () => ocupar(b, async () => { const x = await llamar('plataforma.repararEmpresa', { empresaId: e.empresaId }); dialogo(e.nombre, [h('p', {}, x.cambios.length ? 'Se completó: ' + x.cambios.join('; ') : 'La estructura ya estaba completa.'), h('p', {}, x.problemas.length ? 'Problemas: ' + x.problemas.join('; ') : 'Sin problemas de consistencia.')], [], true); });
+      const s = e.estado === 'CREANDO' ? null : botonera(e.estado === 'ACTIVA' ? 'Deshabilitar' : 'Habilitar', null, 'simple');
+      if (s) s.onclick = () => ocupar(s, async () => { if (e.estado === 'ACTIVA' && !(await confirmar('Deshabilitar ' + e.nombre, 'Sus usuarios dejarán de tener acceso. Los datos se conservan.', 'Deshabilitar'))) return; await escribir('plataforma.estadoEmpresa', { empresaId: e.empresaId, estado: e.estado === 'ACTIVA' ? 'INACTIVA' : 'ACTIVA' }, 'Estado de ' + e.nombre); ir('plataforma'); });
+      return h('span', {}, b, s); } }], r, { vacio: 'Todavía no hay empresas. Creá la primera para empezar.' })));
+}
+
+/** El alta no usa la cola de escritura: se identifica por el "identificador" y repetirla completa lo que falte. */
+function dialogoPlataforma() {
+  const f = formulario([{ k: 'nombre', t: 'Nombre comercial', obligatorio: true }, { k: 'slug', t: 'Identificador', obligatorio: true, ayuda: 'Minúsculas y guiones. Ej.: los-millers' }, { k: 'adminNombre', t: 'Nombre del primer administrador', obligatorio: true }, { k: 'adminEmail', t: 'Su cuenta de Google', tipo: 'email', obligatorio: true }]);
+  const b = botonera('Crear empresa', null, 'principal');
+  const d = dialogo('Nueva empresa', [f.el, h('p', { class: 'tenue' }, 'Crea una planilla propia con todas las hojas. Puede tardar cerca de un minuto. Si se corta, repetí el alta con el mismo identificador: se completa sin duplicar.')], [b]);
+  b.onclick = () => ocupar(b, async () => { const r = await llamar('plataforma.crearEmpresa', f.leer()); if (r.problemas.length) throw new ErrorCampo('Quedaron problemas: ' + r.problemas.join('; ')); d.close(); avisar('Empresa creada.'); await entrar(); ir('plataforma'); });
+}
+</script>
+  <script>
+/* Arranque, ingreso y navegación. */
+const VISTAS = {
+  inicio: { t: 'Inicio', fn: vistaInicio },
+  vender: { t: 'Nueva venta', permiso: ['ventas.crear', 'productos.ver'], fn: vistaVender },
+  ventas: { t: 'Ventas', permiso: ['ventas.ver'], fn: vistaVentas },
+  productos: { t: 'Productos', permiso: ['productos.ver'], fn: vistaProductos },
+  clientes: { t: 'Clientes', permiso: ['clientes.ver'], fn: vistaClientes },
+  caja: { t: 'Caja', permiso: ['caja.ver'], fn: vistaCaja },
+  gastos: { t: 'Gastos', permiso: ['gastos.gestionar'], fn: vistaGastos },
+  retiros: { t: 'Retiros de socios', permiso: ['retiros.gestionar'], fn: vistaRetiros },
+  usuarios: { t: 'Usuarios', permiso: ['usuarios.administrar'], fn: vistaUsuarios },
+  configuracion: { t: 'Configuración', permiso: ['config.administrar'], fn: vistaConfiguracion },
+  auditoria: { t: 'Auditoría', permiso: ['auditoria.ver'], fn: vistaAuditoria },
+  plataforma: { t: 'Plataforma', plataforma: true, fn: vistaPlataforma },
+  importar: { oculta: true, padre: 'productos', permiso: ['productos.editar'], fn: vistaImportar },
+  recuento: { oculta: true, padre: 'productos', permiso: ['stock.ajustar'], fn: vistaRecuento },
+  movimientos: { oculta: true, padre: 'productos', permiso: ['productos.ver'], fn: vistaMovimientos }
+};
+function puedeVer(id) {
+  const v = VISTAS[id];
+  if (v.plataforma) return E.contexto.esPlataforma;
+  return !!E.empresa && (v.permiso || []).every(puede);
+}
+
+let turno = 0;
+async function ir(id) {
+  if (!id || !puedeVer(id)) id = E.empresa ? 'inicio' : 'plataforma';
+  E.vista = id;
+  const mio = ++turno;
+  document.querySelectorAll('.lateral button[data-v]').forEach((b) => { if (b.dataset.v === (VISTAS[id].padre || id)) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+  document.querySelector('.lateral').classList.remove('abierto');
+  document.querySelector('.barra span').textContent = VISTAS[id].t || VISTAS[VISTAS[id].padre].t;
+  // Cada pantalla dibuja en su propio contenedor: una respuesta tardía no pisa la pantalla actual.
+  const lugar = h('div', {}, h('p', { class: 'cargando' }, 'Cargando…'));
+  document.querySelector('main').replaceChildren(h('div', { id: 'pendiente' }), lugar);
+  mostrarPendiente();
+  window.scrollTo(0, 0);
+  try { await VISTAS[id].fn(lugar); } catch (e) {
+    if (!(e instanceof ErrorServidor)) console.error(e);
+    if (mio === turno && document.contains(lugar)) lugar.replaceChildren(errorCarga(e instanceof ErrorServidor ? e : new Error('No se pudo mostrar la pantalla.'), () => ir(id)));
+  }
+}
+
+function aplicarMarca() {
+  const m = E.config ? E.config.marca : { colorPrimario: '#17494d', colorSecundario: '#b4552d' };
+  const luz = (hex) => { const [r, g, b] = [1, 3, 5].map((i) => { const v = parseInt(hex.slice(i, i + 2), 16) / 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  const s = document.documentElement.style;
+  s.setProperty('--marca', m.colorPrimario);
+  s.setProperty('--marca-texto', luz(m.colorPrimario) > 0.18 ? '#111' : '#fff');
+  s.setProperty('--acento', m.colorSecundario);
+  const id = document.querySelector('.identidad');
+  if (id && E.config) id.replaceChildren(...[m.logo ? h('img', { src: m.logo, alt: '' }) : null, h('span', {}, E.config.empresa.nombreComercial)].filter(Boolean));
+}
+
+function armarMarco() {
+  const c = E.contexto;
+  const selector = c.empresas.length > 1 ? h('select', { 'aria-label': 'Empresa activa' }, c.empresas.map((e) => h('option', { value: e.empresaId }, e.nombre))) : null;
+  if (selector) { selector.value = E.empresa.empresaId; selector.addEventListener('change', () => elegirEmpresa(selector.value)); }
+  const lateral = h('nav', { class: 'lateral', 'aria-label': 'Principal' }, h('div', { class: 'identidad' }, 'Gestión comercial'), selector,
+    Object.entries(VISTAS).filter(([id, v]) => !v.oculta && puedeVer(id)).map(([id, v]) => h('button', { type: 'button', 'data-v': id, onclick: () => ir(id) }, v.t)),
+    h('div', { class: 'pie' }, h('p', {}, E.empresa ? E.empresa.usuarioNombre : ''), h('p', {}, c.email), E.token ? h('button', { type: 'button', onclick: salir }, 'Salir') : null, h('p', {}, 'Versión ' + INICIO.version)));
+  document.getElementById('app').replaceChildren(h('div', { class: 'marco' }, lateral, h('div', {},
+    h('div', { class: 'barra' }, h('button', { type: 'button', onclick: () => lateral.classList.add('abierto') }, 'Menú'), h('span', {})), h('main', {}))));
+  lateral.addEventListener('keydown', (e) => { if (e.key === 'Escape') lateral.classList.remove('abierto'); });
+  aplicarMarca();
+}
+
+async function elegirEmpresa(id) {
+  E.empresa = E.contexto.empresas.find((e) => e.empresaId === id) || E.contexto.empresas[0] || null;
+  E.catalogo = null; E.config = null;
+  if (E.empresa) { guardado.poner('empresa', E.empresa.empresaId); E.config = await llamar('config.leer'); }
+  armarMarco();
+  await ir('inicio');
+}
+
+async function entrar() {
+  E.contexto = await llamar('contexto');
+  if (!E.contexto.empresas.length && !E.contexto.esPlataforma) throw new ErrorServidor({ codigo: 'SIN_ACCESO', mensaje: 'La cuenta ' + E.contexto.email + ' no tiene empresas habilitadas.' });
+  await elegirEmpresa(guardado.leer('empresa'));
+}
+
+async function salir() {
+  try { await llamar('ingreso.salir'); } catch (e) { return avisar('No se pudo cerrar la sesión: ' + e.message, true); }
+  guardado.quitar('token'); E.token = null; E.empresa = null;
+  mostrarIngreso('Cerraste la sesión.');
+}
+
+const aHex = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
+
+/** La dirección de Google se pide antes del clic: el navegador solo permite salir de la página con un clic directo. */
+async function mostrarIngreso(mensaje) {
+  document.querySelectorAll('dialog').forEach((d) => d.close());
+  const lugar = h('div', {}, h('p', { class: 'tenue' }, 'Preparando el ingreso…'));
+  document.getElementById('app').replaceChildren(h('div', { class: 'ingreso' }, h('div', { class: 'panel' }, h('h1', {}, 'Gestión comercial'), mensaje ? h('p', { role: 'alert' }, mensaje) : null, lugar)));
+  try {
+    const verificador = aHex(crypto.getRandomValues(new Uint8Array(32)));
+    const desafio = aHex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verificador)));
+    const r = await llamar('ingreso.url', { desafio });
+    if (!r.disponible) return lugar.replaceChildren(h('p', {}, 'El ingreso con Google todavía no está configurado. El dueño de la plataforma debe completar la instalación.'));
+    guardado.poner('verificador', verificador);
+    lugar.replaceChildren(h('a', { class: 'boton principal', href: r.url, target: '_top' }, 'Ingresar con Google'), h('p', { class: 'tenue chico' }, 'Usá la cuenta que autorizó el administrador.'));
+    setTimeout(() => { if (document.contains(lugar)) mostrarIngreso(mensaje); }, 14 * 60000);
+  } catch (e) { lugar.replaceChildren(errorCarga(e, () => mostrarIngreso(mensaje))); }
+}
+
+(async function arrancar() {
+  E.token = guardado.leer('token');
+  let aviso = INICIO.errorIngreso;
+  if (INICIO.ticket) {
+    try {
+      const r = await llamar('ingreso.canjear', { ticket: INICIO.ticket, verificador: guardado.leer('verificador') });
+      E.token = r.token; guardado.poner('token', r.token); guardado.quitar('verificador');
+    } catch (e) { aviso = e.message; }
+    if (window.google && google.script.history) google.script.history.replace(null, {}, '');
+  }
+  try { await entrar(); } catch (e) {
+    if (e.codigo === 'SIN_CONEXION' || e.codigo === 'ERROR_INTERNO' || e.codigo === 'OCUPADO') document.getElementById('app').replaceChildren(h('div', { class: 'ingreso' }, errorCarga(e, () => arrancarDeNuevo())));
+    else mostrarIngreso(aviso || (e.codigo === 'SIN_SESION' ? '' : e.message));
+  }
+})();
+async function arrancarDeNuevo() { try { await entrar(); } catch (e) { mostrarIngreso(e.message); } }
+</script>
+</body>
+</html>

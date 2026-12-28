@@ -1,0 +1,123 @@
+<script>
+/* Arranque, ingreso y navegación. */
+const VISTAS = {
+  inicio: { t: 'Inicio', fn: vistaInicio },
+  vender: { t: 'Nueva venta', permiso: ['ventas.crear', 'productos.ver'], fn: vistaVender },
+  ventas: { t: 'Ventas', permiso: ['ventas.ver'], fn: vistaVentas },
+  productos: { t: 'Productos', permiso: ['productos.ver'], fn: vistaProductos },
+  clientes: { t: 'Clientes', permiso: ['clientes.ver'], fn: vistaClientes },
+  caja: { t: 'Caja', permiso: ['caja.ver'], fn: vistaCaja },
+  gastos: { t: 'Gastos', permiso: ['gastos.gestionar'], fn: vistaGastos },
+  retiros: { t: 'Retiros de socios', permiso: ['retiros.gestionar'], fn: vistaRetiros },
+  usuarios: { t: 'Usuarios', permiso: ['usuarios.administrar'], fn: vistaUsuarios },
+  configuracion: { t: 'Configuración', permiso: ['config.administrar'], fn: vistaConfiguracion },
+  auditoria: { t: 'Auditoría', permiso: ['auditoria.ver'], fn: vistaAuditoria },
+  plataforma: { t: 'Plataforma', plataforma: true, fn: vistaPlataforma },
+  importar: { oculta: true, padre: 'productos', permiso: ['productos.editar'], fn: vistaImportar },
+  recuento: { oculta: true, padre: 'productos', permiso: ['stock.ajustar'], fn: vistaRecuento },
+  movimientos: { oculta: true, padre: 'productos', permiso: ['productos.ver'], fn: vistaMovimientos }
+};
+function puedeVer(id) {
+  const v = VISTAS[id];
+  if (v.plataforma) return E.contexto.esPlataforma;
+  return !!E.empresa && (v.permiso || []).every(puede);
+}
+
+let turno = 0;
+async function ir(id) {
+  if (!id || !puedeVer(id)) id = E.empresa ? 'inicio' : 'plataforma';
+  E.vista = id;
+  const mio = ++turno;
+  document.querySelectorAll('.lateral button[data-v]').forEach((b) => { if (b.dataset.v === (VISTAS[id].padre || id)) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+  document.querySelector('.lateral').classList.remove('abierto');
+  document.querySelector('.barra span').textContent = VISTAS[id].t || VISTAS[VISTAS[id].padre].t;
+  // Cada pantalla dibuja en su propio contenedor: una respuesta tardía no pisa la pantalla actual.
+  const lugar = h('div', {}, h('p', { class: 'cargando' }, 'Cargando…'));
+  document.querySelector('main').replaceChildren(h('div', { id: 'pendiente' }), lugar);
+  mostrarPendiente();
+  window.scrollTo(0, 0);
+  try { await VISTAS[id].fn(lugar); } catch (e) {
+    if (!(e instanceof ErrorServidor)) console.error(e);
+    if (mio === turno && document.contains(lugar)) lugar.replaceChildren(errorCarga(e instanceof ErrorServidor ? e : new Error('No se pudo mostrar la pantalla.'), () => ir(id)));
+  }
+}
+
+function aplicarMarca() {
+  const m = E.config ? E.config.marca : { colorPrimario: '#17494d', colorSecundario: '#b4552d' };
+  const luz = (hex) => { const [r, g, b] = [1, 3, 5].map((i) => { const v = parseInt(hex.slice(i, i + 2), 16) / 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  const s = document.documentElement.style;
+  s.setProperty('--marca', m.colorPrimario);
+  s.setProperty('--marca-texto', luz(m.colorPrimario) > 0.18 ? '#111' : '#fff');
+  s.setProperty('--acento', m.colorSecundario);
+  const id = document.querySelector('.identidad');
+  if (id && E.config) id.replaceChildren(...[m.logo ? h('img', { src: m.logo, alt: '' }) : null, h('span', {}, E.config.empresa.nombreComercial)].filter(Boolean));
+}
+
+function armarMarco() {
+  const c = E.contexto;
+  const selector = c.empresas.length > 1 ? h('select', { 'aria-label': 'Empresa activa' }, c.empresas.map((e) => h('option', { value: e.empresaId }, e.nombre))) : null;
+  if (selector) { selector.value = E.empresa.empresaId; selector.addEventListener('change', () => elegirEmpresa(selector.value)); }
+  const lateral = h('nav', { class: 'lateral', 'aria-label': 'Principal' }, h('div', { class: 'identidad' }, 'Gestión comercial'), selector,
+    Object.entries(VISTAS).filter(([id, v]) => !v.oculta && puedeVer(id)).map(([id, v]) => h('button', { type: 'button', 'data-v': id, onclick: () => ir(id) }, v.t)),
+    h('div', { class: 'pie' }, h('p', {}, E.empresa ? E.empresa.usuarioNombre : ''), h('p', {}, c.email), E.token ? h('button', { type: 'button', onclick: salir }, 'Salir') : null, h('p', {}, 'Versión ' + INICIO.version)));
+  document.getElementById('app').replaceChildren(h('div', { class: 'marco' }, lateral, h('div', {},
+    h('div', { class: 'barra' }, h('button', { type: 'button', onclick: () => lateral.classList.add('abierto') }, 'Menú'), h('span', {})), h('main', {}))));
+  lateral.addEventListener('keydown', (e) => { if (e.key === 'Escape') lateral.classList.remove('abierto'); });
+  aplicarMarca();
+}
+
+async function elegirEmpresa(id) {
+  E.empresa = E.contexto.empresas.find((e) => e.empresaId === id) || E.contexto.empresas[0] || null;
+  E.catalogo = null; E.config = null;
+  if (E.empresa) { guardado.poner('empresa', E.empresa.empresaId); E.config = await llamar('config.leer'); }
+  armarMarco();
+  await ir('inicio');
+}
+
+async function entrar() {
+  E.contexto = await llamar('contexto');
+  if (!E.contexto.empresas.length && !E.contexto.esPlataforma) throw new ErrorServidor({ codigo: 'SIN_ACCESO', mensaje: 'La cuenta ' + E.contexto.email + ' no tiene empresas habilitadas.' });
+  await elegirEmpresa(guardado.leer('empresa'));
+}
+
+async function salir() {
+  try { await llamar('ingreso.salir'); } catch (e) { return avisar('No se pudo cerrar la sesión: ' + e.message, true); }
+  guardado.quitar('token'); E.token = null; E.empresa = null;
+  mostrarIngreso('Cerraste la sesión.');
+}
+
+const aHex = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
+
+/** La dirección de Google se pide antes del clic: el navegador solo permite salir de la página con un clic directo. */
+async function mostrarIngreso(mensaje) {
+  document.querySelectorAll('dialog').forEach((d) => d.close());
+  const lugar = h('div', {}, h('p', { class: 'tenue' }, 'Preparando el ingreso…'));
+  document.getElementById('app').replaceChildren(h('div', { class: 'ingreso' }, h('div', { class: 'panel' }, h('h1', {}, 'Gestión comercial'), mensaje ? h('p', { role: 'alert' }, mensaje) : null, lugar)));
+  try {
+    const verificador = aHex(crypto.getRandomValues(new Uint8Array(32)));
+    const desafio = aHex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verificador)));
+    const r = await llamar('ingreso.url', { desafio });
+    if (!r.disponible) return lugar.replaceChildren(h('p', {}, 'El ingreso con Google todavía no está configurado. El dueño de la plataforma debe completar la instalación.'));
+    guardado.poner('verificador', verificador);
+    lugar.replaceChildren(h('a', { class: 'boton principal', href: r.url, target: '_top' }, 'Ingresar con Google'), h('p', { class: 'tenue chico' }, 'Usá la cuenta que autorizó el administrador.'));
+    setTimeout(() => { if (document.contains(lugar)) mostrarIngreso(mensaje); }, 14 * 60000);
+  } catch (e) { lugar.replaceChildren(errorCarga(e, () => mostrarIngreso(mensaje))); }
+}
+
+(async function arrancar() {
+  E.token = guardado.leer('token');
+  let aviso = INICIO.errorIngreso;
+  if (INICIO.ticket) {
+    try {
+      const r = await llamar('ingreso.canjear', { ticket: INICIO.ticket, verificador: guardado.leer('verificador') });
+      E.token = r.token; guardado.poner('token', r.token); guardado.quitar('verificador');
+    } catch (e) { aviso = e.message; }
+    if (window.google && google.script.history) google.script.history.replace(null, {}, '');
+  }
+  try { await entrar(); } catch (e) {
+    if (e.codigo === 'SIN_CONEXION' || e.codigo === 'ERROR_INTERNO' || e.codigo === 'OCUPADO') document.getElementById('app').replaceChildren(h('div', { class: 'ingreso' }, errorCarga(e, () => arrancarDeNuevo())));
+    else mostrarIngreso(aviso || (e.codigo === 'SIN_SESION' ? '' : e.message));
+  }
+})();
+async function arrancarDeNuevo() { try { await entrar(); } catch (e) { mostrarIngreso(e.message); } }
+</script>

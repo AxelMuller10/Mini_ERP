@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="es-AR">
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <?!= incluir_('web/estilos'); ?>
+</head>
+<body>
+  <div id="app"><p class="cargando">Cargando…</p></div>
+  <div id="avisos" role="status" aria-live="polite"></div>
+  <div id="impresion"></div>
+  <script>const INICIO = <?!= inicio ?>;</script>
+  <?!= incluir_('web/nucleo'); ?>
+  <?!= incluir_('web/ventas'); ?>
+  <?!= incluir_('web/vistas'); ?>
+  <?!= incluir_('web/inicio'); ?>
+</body>
+</html>

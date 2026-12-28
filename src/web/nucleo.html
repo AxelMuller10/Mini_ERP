@@ -1,0 +1,258 @@
+<script>
+/* Utilidades de interfaz y comunicación. Todo texto se inserta como nodo de texto: nunca se arma HTML con datos. */
+const E = { token: null, contexto: null, empresa: null, config: null, vista: null, catalogo: null };
+
+function h(tag, attrs, ...hijos) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k === 'value' || k === 'checked' || k === 'disabled') el[k] = v;
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  el.append(...hijos.flat(3).filter((x) => x !== null && x !== undefined && x !== false));
+  return el;
+}
+
+const memoria = {};
+const guardado = {
+  leer(k) { try { return localStorage.getItem('erp_' + k); } catch (e) { return memoria[k] || null; } },
+  poner(k, v) { memoria[k] = v; try { localStorage.setItem('erp_' + k, v); } catch (e) { /* navegador sin almacenamiento */ } },
+  quitar(k) { delete memoria[k]; try { localStorage.removeItem('erp_' + k); } catch (e) { /* ídem */ } }
+};
+
+/* ---- Formatos ---- */
+const fDinero = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS' });
+const fNumero = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 4 });
+const dinero = (n) => (n === null || n === undefined ? '—' : fDinero.format(n));
+const numero = (n) => (n === null || n === undefined ? '—' : fNumero.format(n));
+const fecha = (f) => (f ? f.split('-').reverse().join('/') : '');
+const hora = (iso) => new Intl.DateTimeFormat('es-AR', { timeZone: E.config.regional.zonaHoraria, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(iso));
+const normal = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+const puede = (p) => E.empresa.permisos.includes(p);
+const redondear = (n, d) => (Math.sign(n) * Math.round(Math.abs(n) * 10 ** d + 1e-7)) / 10 ** d || 0;
+const cent = (n) => Math.round(n * 100);
+
+/** Acepta 1.234,56 · 1234,56 · 1234.56. Vacío = null; ilegible = NaN. */
+function leerNumero(texto) {
+  let s = String(texto).replace(/[\s$]/g, '');
+  if (!s) return null;
+  if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
+  else if (/^-?\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, '');
+  return /^-?\d*\.?\d+$/.test(s) ? Number(s) : NaN;
+}
+const escribirNumero = (n) => (n === null || n === undefined ? '' : String(n).replace('.', ','));
+
+/* ---- Servidor ---- */
+class ErrorServidor extends Error {
+  constructor(e) { super(e.mensaje); this.codigo = e.codigo; this.detalle = e.detalle; }
+}
+
+function llamar(accion, datos = {}, opId = null) {
+  return new Promise((ok, mal) => {
+    const corte = setTimeout(() => mal(new ErrorServidor({ codigo: 'SIN_CONEXION', mensaje: 'El servidor no respondió. Revisá la conexión.' })), 90000);
+    google.script.run
+      .withSuccessHandler((r) => {
+        clearTimeout(corte);
+        if (r && r.ok) return ok(r.datos);
+        const e = new ErrorServidor((r && r.error) || { codigo: 'SIN_CONEXION', mensaje: 'Respuesta vacía del servidor.' });
+        if (e.codigo === 'SESION_VENCIDA' || e.codigo === 'SIN_SESION') { guardado.quitar('token'); E.token = null; mostrarIngreso(e.message); }
+        mal(e);
+      })
+      .withFailureHandler(() => { clearTimeout(corte); mal(new ErrorServidor({ codigo: 'SIN_CONEXION', mensaje: 'No hay conexión con el servidor.' })); })
+      .api({ accion, token: E.token, empresaId: E.empresa && E.empresa.empresaId, opId, datos });
+  });
+}
+
+/**
+ * Escritura segura: la operación se anota en el navegador antes de enviarla y se borra solo con una respuesta definitiva.
+ * Si el resultado es incierto queda pendiente y se reintenta con el mismo identificador: el servidor no la duplica.
+ */
+const INCIERTOS = ['SIN_CONEXION', 'RESULTADO_DESCONOCIDO', 'SESION_VENCIDA', 'SIN_SESION'];
+
+function pendiente() {
+  const p = JSON.parse(guardado.leer('pendiente') || 'null');
+  return p && E.contexto && p.email === E.contexto.email ? p : null;
+}
+
+async function escribir(accion, datos, descripcion, opId = crypto.randomUUID()) {
+  const previa = pendiente();
+  if (previa && previa.opId !== opId) throw new ErrorServidor({ codigo: 'PENDIENTE', mensaje: 'Primero resolvé la operación sin confirmar: ' + previa.descripcion + '.' });
+  guardado.poner('pendiente', JSON.stringify({ opId, accion, datos, descripcion, email: E.contexto.email, empresaId: E.empresa && E.empresa.empresaId }));
+  try {
+    const r = await llamar(accion, datos, opId);
+    guardado.quitar('pendiente');
+    return r;
+  } catch (e) {
+    if (!INCIERTOS.includes(e.codigo)) guardado.quitar('pendiente');
+    if (e.codigo === 'REQUIERE_CONFIRMACION') {
+      const si = await confirmar('Revisá antes de confirmar', e.message, 'Confirmar igual');
+      if (!si) throw new ErrorServidor({ codigo: 'CANCELADO', mensaje: 'No se guardó.' });
+      return escribir(accion, { ...datos, avisosAceptados: [...(datos.avisosAceptados || []), ...e.detalle.map((a) => a.tipo)] }, descripcion);
+    }
+    throw e;
+  } finally { mostrarPendiente(); }
+}
+
+function mostrarPendiente() {
+  const lugar = document.getElementById('pendiente');
+  if (!lugar) return;
+  const p = pendiente();
+  if (!p || enCurso) return lugar.replaceChildren();
+  if (p.empresaId && (!E.empresa || p.empresaId !== E.empresa.empresaId)) {
+    return lugar.replaceChildren(h('div', { class: 'aviso' }, h('span', {}, 'Hay una operación sin confirmar en otra empresa: ' + p.descripcion + '. Cambiá de empresa para resolverla.')));
+  }
+  const b = h('button', { class: 'boton principal', type: 'button' }, 'Reintentar');
+  b.onclick = () => ocupar(b, async () => {
+    await escribir(p.accion, p.datos, p.descripcion, p.opId);
+    avisar('Confirmado: ' + p.descripcion + '.');
+    E.catalogo = null;
+    ir(E.vista);
+  });
+  lugar.replaceChildren(h('div', { class: 'aviso' }, h('span', {}, h('b', {}, 'Sin confirmar: '), p.descripcion + '. No la cargues de nuevo: al reintentar no se duplica.'), b));
+  lugar.scrollIntoView({ block: 'center' });
+}
+
+/** Deshabilita el botón mientras corre la tarea: evita el doble clic. */
+let enCurso = 0;
+async function ocupar(boton, tarea) {
+  if (boton.disabled) return;
+  const texto = boton.textContent;
+  boton.disabled = true; boton.textContent = 'Procesando…'; enCurso++;
+  try { return await tarea(); } catch (e) {
+    if (!(e instanceof ErrorServidor) && !(e instanceof ErrorCampo)) console.error(e);
+    avisar(e.message, true);
+  } finally { boton.disabled = false; boton.textContent = texto; enCurso--; mostrarPendiente(); }
+}
+
+/* ---- Avisos y diálogos ---- */
+function avisar(texto, mal) {
+  const p = h('p', { class: mal ? 'mal' : null }, texto);
+  document.getElementById('avisos').replaceChildren(p);
+  setTimeout(() => p.remove(), mal ? 7000 : 4000);
+}
+
+function dialogo(titulo, cuerpo, acciones, angosto) {
+  const d = h('dialog', { class: angosto ? 'angosto' : null, 'aria-label': titulo },
+    h('header', {}, h('h2', {}, titulo), h('button', { class: 'cerrar', type: 'button', 'aria-label': 'Cerrar', onclick: () => d.close() }, '×')),
+    h('div', { class: 'cuerpo' }, cuerpo), acciones && acciones.length ? h('footer', {}, acciones) : null);
+  d.addEventListener('close', () => d.remove());
+  document.body.append(d);
+  d.showModal();
+  return d;
+}
+
+function confirmar(titulo, texto, si) {
+  return new Promise((ok) => {
+    let r = false;
+    const d = dialogo(titulo, h('p', {}, texto), [
+      h('button', { class: 'boton', type: 'button', onclick: () => d.close() }, 'Volver'),
+      h('button', { class: 'boton principal', type: 'button', onclick: () => { r = true; d.close(); } }, si)
+    ], true);
+    d.addEventListener('close', () => ok(r));
+  });
+}
+
+/** Anulación con motivo obligatorio. */
+function pedirAnulacion(que, accion, id, luego) {
+  const f = formulario([{ k: 'motivo', t: 'Motivo', obligatorio: true, ancho: true }]);
+  const b = h('button', { class: 'boton peligro', type: 'button' }, 'Anular');
+  const d = dialogo('Anular ' + que, [h('p', {}, 'El registro original se conserva y se generan los movimientos que lo compensan.'), f.el], [b], true);
+  b.onclick = () => ocupar(b, async () => {
+    await escribir(accion, { id, ...f.leer() }, 'Anular ' + que);
+    d.close(); avisar('Anulado: ' + que + '.'); E.catalogo = null; luego();
+  });
+}
+
+/* ---- Formularios ---- */
+class ErrorCampo extends Error {}
+
+/** campos: { k, t (etiqueta), tipo: texto|numero|area|select|fecha|email|color|casilla, opciones, obligatorio, ayuda, ancho } */
+function formulario(campos, valores = {}) {
+  const controles = {};
+  const el = h('div', { class: 'grilla' }, campos.filter(Boolean).map((c) => {
+    const v = valores[c.k];
+    let i;
+    if (c.tipo === 'select') {
+      i = h('select', {}, c.vacio !== undefined ? h('option', { value: '' }, c.vacio) : null, c.opciones.map((o) => h('option', { value: o.id }, o.nombre)));
+      if (v !== undefined && v !== null) i.value = v;
+    } else if (c.tipo === 'area') i = h('textarea', { value: v || '' });
+    else if (c.tipo === 'numero') { i = h('input', { inputmode: 'decimal', autocomplete: 'off', value: escribirNumero(v) }); i.addEventListener('blur', () => normalizarCampo(i)); }
+    else if (c.tipo === 'casilla') i = h('input', { type: 'checkbox', checked: !!v });
+    else i = h('input', { type: { fecha: 'date', email: 'email', color: 'color' }[c.tipo] || 'text', value: v || '', autocomplete: 'off' });
+    if (c.obligatorio) i.required = true;
+    controles[c.k] = { c, i };
+    if (c.tipo === 'casilla') return h('label', { class: 'casilla' }, i, h('span', {}, c.t));
+    return h('label', { class: 'campo' + (c.ancho || c.tipo === 'area' ? ' ancho' : '') }, h('span', {}, c.t + (c.obligatorio ? ' *' : '')), i, c.ayuda ? h('small', {}, c.ayuda) : null);
+  }));
+  return {
+    el, controles,
+    leer() {
+      const r = {};
+      for (const [k, { c, i }] of Object.entries(controles)) {
+        i.removeAttribute('aria-invalid');
+        const mal = (m) => { i.setAttribute('aria-invalid', 'true'); i.focus(); throw new ErrorCampo(c.t + ': ' + m); };
+        if (c.tipo === 'casilla') { r[k] = i.checked; continue; }
+        if (c.obligatorio && !i.value.trim()) mal('es obligatorio.');
+        if (c.tipo === 'numero') { r[k] = leerNumero(i.value); if (Number.isNaN(r[k])) mal('no es un número válido.'); } else r[k] = i.value.trim() || null;
+      }
+      return r;
+    }
+  };
+}
+function normalizarCampo(i) { const n = leerNumero(i.value); if (Number.isNaN(n)) i.setAttribute('aria-invalid', 'true'); else { i.removeAttribute('aria-invalid'); i.value = escribirNumero(n); } }
+
+/* ---- Tablas ---- */
+/** cols: { t, v (nodo o texto), der, orden (valor para ordenar) } */
+function tabla(cols, filas, opc = {}) {
+  if (!filas.length) return h('div', { class: 'vacio' }, opc.vacio || 'No hay registros.', opc.accionVacio ? h('div', {}, opc.accionVacio) : null);
+  let campo = null, sentido = 1;
+  const cuerpo = h('tbody');
+  const pintar = () => {
+    const l = campo ? filas.slice().sort((a, b) => {
+      const x = campo.orden(a), y = campo.orden(b);
+      return (x === y ? 0 : x === null || x === undefined ? 1 : y === null || y === undefined ? -1 : typeof x === 'string' ? x.localeCompare(y, 'es') : x - y) * sentido;
+    }) : filas;
+    cuerpo.replaceChildren(...l.map((f) => h('tr', {
+      class: [opc.clic ? 'clic' : '', opc.clase ? opc.clase(f) : ''].join(' ').trim() || null, tabindex: opc.clic ? 0 : null,
+      onclick: opc.clic ? () => opc.clic(f) : null, onkeydown: opc.clic ? (e) => { if (e.key === 'Enter' && e.target === e.currentTarget) opc.clic(f); } : null
+    }, cols.filter(Boolean).map((c) => h('td', { class: c.der ? 'der' : null, 'data-t': c.t }, c.v(f))))));
+  };
+  pintar();
+  return h('table', { class: 'tabla' }, h('thead', {}, h('tr', {}, cols.filter(Boolean).map((c) => h('th', { class: c.der ? 'der' : null, scope: 'col' },
+    c.orden ? h('button', { type: 'button', title: 'Ordenar', onclick: () => { sentido = campo === c ? -sentido : 1; campo = c; pintar(); } }, c.t + ' ↕') : c.t)))), cuerpo);
+}
+
+/** Lista del servidor con filtros y paginación. filtros: campos de formulario; pintar(respuesta) devuelve nodos. */
+function listado(accion, filtros, pintar) {
+  const f = formulario(filtros);
+  const lugar = h('div', {});
+  let vez = 0;
+  const cargar = async (pagina = 1) => {
+    const mia = ++vez;
+    lugar.replaceChildren(h('p', { class: 'cargando' }, 'Cargando…'));
+    try {
+      const r = await llamar(accion, { ...f.leer(), pagina });
+      if (mia !== vez) return;
+      lugar.replaceChildren(...[pintar(r)].flat(3).filter(Boolean), r.paginas > 1 ? h('div', { class: 'paginas' },
+        h('button', { class: 'boton', type: 'button', disabled: r.pagina <= 1, onclick: () => cargar(r.pagina - 1) }, 'Anterior'),
+        h('span', {}, 'Página ' + r.pagina + ' de ' + r.paginas),
+        h('button', { class: 'boton', type: 'button', disabled: r.pagina >= r.paginas, onclick: () => cargar(r.pagina + 1) }, 'Siguiente')) : '');
+    } catch (e) { if (mia === vez) lugar.replaceChildren(errorCarga(e, () => cargar(pagina))); }
+  };
+  f.el.addEventListener('change', () => cargar());
+  cargar();
+  return { el: h('section', { class: 'panel' }, filtros.length ? f.el : null, h('div', { class: 'seccion' }, lugar)), cargar };
+}
+
+function errorCarga(e, reintentar) {
+  return h('div', { class: 'aviso mal' }, h('span', {}, e.message), h('button', { class: 'boton', type: 'button', onclick: reintentar }, 'Reintentar'));
+}
+
+const FILTRO_FECHAS = [{ k: 'desde', t: 'Desde', tipo: 'fecha' }, { k: 'hasta', t: 'Hasta', tipo: 'fecha' }];
+const activos = (lista) => E.config[lista].filter((x) => x.activo);
+async function catalogo(forzar) {
+  if (!E.catalogo || forzar) E.catalogo = await llamar('productos.catalogo');
+  return E.catalogo;
+}
+</script>

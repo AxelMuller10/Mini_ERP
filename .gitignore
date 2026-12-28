@@ -1,0 +1,7 @@
+node_modules/
+.clasp.json
+# Datos comerciales: no se versionan
+datos/
+*.csv
+*.xlsx
+*.pdf

@@ -1,0 +1,211 @@
+<script>
+/* Nueva venta, historial y comprobante interno. */
+async function vistaVender(main) {
+  const cat = await catalogo(true);
+  const clientes = puede('clientes.ver') ? (await llamar('clientes.listar')).filter((c) => c.estado === 'ACTIVO') : [];
+  const lineas = [];
+  let pagoTocado = false;
+
+  const buscador = h('input', { type: 'search', placeholder: 'Nombre, SKU, marca o código de barras', 'aria-label': 'Buscar producto', autocomplete: 'off' });
+  const resultados = h('div', { class: 'resultados' });
+  const cajaLineas = h('div', {});
+  const totales = h('div', { class: 'totales', 'aria-live': 'polite' });
+  const pagos = h('div', {});
+  const datos = formulario([
+    { k: 'clienteId', t: 'Cliente', tipo: 'select', vacio: 'Consumidor ocasional', opciones: clientes.map((c) => ({ id: c.clienteId, nombre: c.nombre + (c.saldo > 0 ? ' (debe ' + dinero(c.saldo) + ')' : '') })), ancho: true },
+    { k: 'clienteNombre', t: 'Nombre (opcional)', ancho: true },
+    { k: 'canalId', t: 'Canal', tipo: 'select', opciones: activos('canales') },
+    { k: 'entrega', t: 'Entrega', tipo: 'select', opciones: [{ id: 'RETIRO', nombre: 'Retira el cliente' }, { id: 'REPARTO', nombre: 'Reparto propio' }] },
+    { k: 'direccionEntrega', t: 'Dirección de entrega', ancho: true }
+  ]);
+  const obs = h('textarea', { 'aria-label': 'Observaciones' });
+  const global = h('input', { inputmode: 'decimal', 'aria-label': 'Descuento global en porcentaje', placeholder: '0', autocomplete: 'off' });
+  const boton = h('button', { class: 'boton principal', type: 'button', style: 'width:100%;margin-top:.8rem;min-height:50px' }, 'Confirmar venta');
+
+  const ajustar = () => {
+    const c = datos.controles;
+    c.clienteNombre.i.closest('label').hidden = !!c.clienteId.i.value;
+    c.direccionEntrega.i.closest('label').hidden = c.entrega.i.value !== 'REPARTO';
+    const cli = clientes.find((x) => x.clienteId === c.clienteId.i.value);
+    c.direccionEntrega.i.placeholder = (cli && cli.direccion) || '';
+  };
+  datos.el.addEventListener('change', () => { ajustar(); recalcular(); });
+
+  const buscar = () => {
+    const partes = normal(buscador.value).split(/\s+/).filter(Boolean);
+    const l = cat.productos.filter((p) => p.estado === 'ACTIVO' && partes.every((x) => normal([p.nombre, p.sku, p.marca, p.codigoBarras].join(' ')).includes(x)));
+    if (!cat.productos.length) return resultados.replaceChildren(h('div', { class: 'vacio' }, 'Todavía no hay productos cargados.', puede('productos.editar') ? h('div', {}, h('button', { class: 'boton', type: 'button', onclick: () => ir('productos') }, 'Cargar productos')) : null));
+    resultados.replaceChildren(...l.slice(0, 40).map((p) => {
+      const sinPrecio = p.precio === null && !p.presentaciones.some((x) => x.estado === 'ACTIVO' && x.precio !== null);
+      return h('button', { type: 'button', disabled: sinPrecio, onclick: () => agregar(p) }, h('b', {}, p.nombre), h('b', { class: 'num' }, sinPrecio ? 'Sin precio' : dinero(p.precio)),
+        h('span', { class: 'tenue chico' }, [p.marca, p.sku].filter(Boolean).join(' · ')), h('span', { class: 'chico ' + (p.stock <= 0 ? 'mal' : 'tenue') }, 'Stock ' + numero(p.stock)));
+    }), l.length > 40 ? h('p', { class: 'tenue chico' }, 'Hay ' + (l.length - 40) + ' más: afiná la búsqueda.') : '', !l.length ? h('div', { class: 'vacio' }, 'Ningún producto coincide.') : '');
+  };
+  buscador.addEventListener('input', buscar);
+  buscador.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    const exacto = cat.productos.find((p) => p.estado === 'ACTIVO' && [p.sku, p.codigoBarras].some((x) => x && normal(x) === normal(buscador.value.trim())));
+    const primero = exacto ? null : resultados.querySelector('button:not(:disabled)');
+    if (exacto) agregar(exacto); else if (primero) primero.click();
+    buscador.value = ''; buscar();
+  });
+
+  const precioDe = (l) => {
+    if (!l.presentacionId) return l.p.precio;
+    const x = l.p.presentaciones.find((y) => y.presentacionId === l.presentacionId);
+    return x.precio !== null ? x.precio : l.p.precio === null ? null : redondear(l.p.precio * x.factor, 2);
+  };
+
+  function agregar(p) {
+    const ya = lineas.find((l) => l.p === p && l.presentacionId === (p.precio === null ? l.presentacionId : null) && !l.tipo);
+    if (ya) ya.cantidad = (ya.cantidad || 0) + 1;
+    else lineas.push({ p, presentacionId: p.precio === null ? p.presentaciones.find((x) => x.estado === 'ACTIVO' && x.precio !== null).presentacionId : null, cantidad: 1, tipo: '', valor: null });
+    pintarLineas();
+  }
+
+  function pintarLineas() {
+    cajaLineas.replaceChildren(...(lineas.length ? lineas.map((l) => {
+      const unidad = E.config.unidades.find((u) => u.id === l.p.unidadBase);
+      const cant = h('input', { inputmode: 'decimal', value: escribirNumero(l.cantidad), 'aria-label': 'Cantidad de ' + l.p.nombre, autocomplete: 'off' });
+      cant.addEventListener('input', () => { l.cantidad = leerNumero(cant.value); recalcular(); });
+      cant.addEventListener('blur', () => normalizarCampo(cant));
+      const sumar = (n) => { l.cantidad = Math.max(1, redondear((l.cantidad || 0) + n, 3)); cant.value = escribirNumero(l.cantidad); recalcular(); };
+      const pres = h('select', { 'aria-label': 'Presentación de ' + l.p.nombre }, l.p.precio !== null ? h('option', { value: '' }, unidad ? unidad.nombre : 'Unidad') : null,
+        l.p.presentaciones.filter((x) => x.estado === 'ACTIVO' && (x.precio !== null || l.p.precio !== null)).map((x) => h('option', { value: x.presentacionId }, x.nombre)));
+      pres.value = l.presentacionId || '';
+      pres.addEventListener('change', () => { l.presentacionId = pres.value || null; recalcular(); });
+      const valor = h('input', { inputmode: 'decimal', value: escribirNumero(l.valor), 'aria-label': 'Valor del descuento', autocomplete: 'off' });
+      valor.addEventListener('input', () => { l.valor = leerNumero(valor.value); recalcular(); });
+      const tipo = h('select', { 'aria-label': 'Descuento de ' + l.p.nombre }, h('option', { value: '' }, 'Sin descuento'), h('option', { value: 'PORCENTAJE' }, 'Descuento en %'), h('option', { value: 'IMPORTE' }, 'Descuento en $'));
+      tipo.value = l.tipo;
+      valor.hidden = !l.tipo;
+      tipo.addEventListener('change', () => { l.tipo = tipo.value; valor.hidden = !l.tipo; if (l.tipo) valor.focus(); else { l.valor = null; valor.value = ''; } recalcular(); });
+      l.neto = h('b', { class: 'num', style: 'flex:none' });
+      l.nota = h('span', { class: 'chico tenue' });
+      return h('div', { class: 'linea' },
+        h('div', { class: 'arriba' }, h('b', {}, l.p.nombre), l.neto),
+        h('div', { class: 'abajo' }, h('div', { class: 'cantidad' }, h('button', { type: 'button', 'aria-label': 'Restar', onclick: () => sumar(-1) }, '−'), cant, h('button', { type: 'button', 'aria-label': 'Sumar', onclick: () => sumar(1) }, '+')), pres),
+        h('div', { class: 'descuento' }, tipo, valor),
+        h('div', { class: 'arriba' }, l.nota, h('button', { class: 'boton simple mal', type: 'button', style: 'margin-left:auto;min-height:32px;padding-block:0', onclick: () => { lineas.splice(lineas.indexOf(l), 1); pintarLineas(); } }, 'Quitar')));
+    }) : [h('div', { class: 'vacio' }, 'Buscá un producto y tocalo para agregarlo.')]));
+    recalcular();
+  }
+
+  /** Misma aritmética que el servidor; igual el servidor recalcula y rechaza si no coincide. */
+  function calcular() {
+    let bruto = 0, dto = 0, valido = lineas.length > 0;
+    for (const l of lineas) {
+      const b = Math.round(redondear(cent(precioDe(l)) * (l.cantidad || 0), 4));
+      if (!(l.cantidad > 0)) valido = false;
+      if (Number.isNaN(l.valor) || (l.tipo && l.valor === null)) valido = false;
+      const d = l.tipo === 'PORCENTAJE' ? Math.round((b * (l.valor || 0)) / 100) : l.tipo === 'IMPORTE' ? cent(l.valor || 0) : 0;
+      if (d > b || d < 0) valido = false;
+      l.b = b; l.d = d; bruto += b; dto += d;
+    }
+    const g = leerNumero(global.value) || 0;
+    if (Number.isNaN(leerNumero(global.value)) || g < 0 || g > 100) valido = false;
+    const gl = Math.round(((bruto - dto) * g) / 100);
+    return { bruto, dto, global: gl, total: bruto - dto - gl, valido };
+  }
+
+  function agregarPago(importe) {
+    const medio = h('select', { 'aria-label': 'Medio de pago' }, activos('mediosPago').map((m) => h('option', { value: m.id }, m.nombre)));
+    const usados = [...pagos.querySelectorAll('select')].map((s) => s.value);
+    const libre = activos('mediosPago').find((m) => !usados.includes(m.id));
+    if (libre) medio.value = libre.id;
+    const i = h('input', { inputmode: 'decimal', 'aria-label': 'Importe', value: escribirNumero(importe), autocomplete: 'off' });
+    i.addEventListener('input', () => { pagoTocado = true; recalcular(); });
+    i.addEventListener('blur', () => normalizarCampo(i));
+    const f = h('div', { class: 'pago' }, medio, i, h('button', { class: 'cerrar', type: 'button', 'aria-label': 'Quitar pago', onclick: () => { f.remove(); pagoTocado = true; recalcular(); } }, '×'));
+    pagos.append(f);
+  }
+  const leerPagos = () => [...pagos.children].map((f) => ({ medioId: f.querySelector('select').value, importe: leerNumero(f.querySelector('input').value) }));
+
+  function recalcular() {
+    const c = calcular();
+    lineas.forEach((l) => {
+      l.neto.textContent = dinero((l.b - l.d) / 100);
+      const x = l.presentacionId && l.p.presentaciones.find((y) => y.presentacionId === l.presentacionId);
+      const falta = lineas.filter((o) => o.p === l.p).reduce((a, o) => { const y = o.presentacionId && o.p.presentaciones.find((z) => z.presentacionId === o.presentacionId); return a + (o.cantidad || 0) * (y ? y.factor : 1); }, 0) > l.p.stock;
+      l.nota.textContent = dinero(precioDe(l)) + (x ? ' · ' + numero(x.factor) + ' por ' + x.nombre : '') + ' · stock ' + numero(l.p.stock) + (falta ? ' (no alcanza)' : '');
+      l.nota.className = 'chico ' + (falta ? 'mal' : 'tenue');
+    });
+    if (!pagoTocado) {
+      if (!pagos.children.length) agregarPago(null);
+      pagos.querySelector('input').value = c.total ? escribirNumero(c.total / 100) : '';
+    }
+    const cobrado = leerPagos().reduce((a, p) => a + cent(p.importe || 0), 0);
+    const resta = c.total - cobrado;
+    const f = (t, v, clase) => h('div', { class: clase }, h('span', {}, t), h('span', {}, v));
+    totales.replaceChildren(...[c.dto || c.global ? f('Subtotal', dinero(c.bruto / 100)) : '', c.dto ? f('Descuentos por producto', '− ' + dinero(c.dto / 100)) : '',
+      c.global ? f('Descuento global', '− ' + dinero(c.global / 100)) : '', f('Total', dinero(c.total / 100), 'total'),
+      resta > 0 && lineas.length ? f('Queda a cuenta', dinero(resta / 100), 'mal') : '', resta < 0 ? f('Pagos de más', dinero(-resta / 100), 'mal') : ''].filter(Boolean));
+    boton.disabled = !c.valido;
+  }
+  global.addEventListener('input', recalcular);
+
+  boton.addEventListener('click', () => ocupar(boton, async () => {
+    const c = calcular();
+    const d = datos.leer();
+    const pg = leerPagos();
+    if (pg.some((p) => Number.isNaN(p.importe))) throw new ErrorCampo('Hay un importe de pago inválido.');
+    const r = await escribir('ventas.confirmar', {
+      ...d, observaciones: obs.value.trim() || null, clienteNombre: d.clienteId ? null : d.clienteNombre, direccionEntrega: d.entrega === 'REPARTO' ? d.direccionEntrega : null,
+      descuentoGlobalPorc: leerNumero(global.value) || 0, totalEsperado: c.total / 100, pagos: pg.filter((p) => p.importe),
+      items: lineas.map((l) => ({ productoId: l.p.productoId, presentacionId: l.presentacionId, cantidad: l.cantidad, descuentoTipo: l.tipo || null, descuentoValor: l.tipo ? l.valor : null }))
+    }, 'Venta por ' + dinero(c.total / 100)).catch((e) => {
+      if (e.codigo === 'PRECIO_CAMBIADO') { avisar(e.message, true); ir('vender'); throw new ErrorServidor({ codigo: 'CANCELADO', mensaje: 'Se recargaron los precios: armá la venta de nuevo.' }); }
+      throw e;
+    });
+    avisar('Venta ' + r.numero + ' registrada.');
+    await ir('vender');
+    if (puede('ventas.ver')) mostrarVenta(r.ventaId);
+  }));
+
+  main.replaceChildren(encabezado('Nueva venta'), h('div', { class: 'venta' },
+    h('section', { class: 'panel' }, buscador, resultados),
+    h('section', { class: 'panel' }, h('h2', {}, 'Detalle'), cajaLineas,
+      h('div', { class: 'seccion' }, datos.el),
+      h('details', {}, h('summary', {}, 'Descuento global y observaciones'), h('label', { class: 'campo' }, h('span', {}, 'Descuento global (%)'), global), h('label', { class: 'campo', style: 'margin-top:.6rem' }, h('span', {}, 'Observaciones'), obs)),
+      h('div', { class: 'seccion' }, h('h2', {}, 'Pagos'), pagos,
+        h('button', { class: 'boton simple', type: 'button', onclick: () => { pagoTocado = true; const c = calcular(); agregarPago(Math.max(0, c.total - leerPagos().reduce((a, p) => a + cent(p.importe || 0), 0)) / 100 || null); recalcular(); } }, 'Agregar otro medio'),
+        h('button', { class: 'boton simple', type: 'button', onclick: () => { pagoTocado = true; pagos.replaceChildren(); recalcular(); } }, 'Dejar todo a cuenta')),
+      totales, boton)));
+  ajustar(); buscar(); pintarLineas();
+  buscador.focus({ preventScroll: true });
+}
+
+function vistaVentas(main) {
+  const l = listado('ventas.listar', [...FILTRO_FECHAS, { k: 'q', t: 'Número o cliente' },
+    { k: 'estado', t: 'Estado', tipo: 'select', vacio: 'Todas', opciones: [{ id: 'CONFIRMADA', nombre: 'Confirmadas' }, { id: 'ANULADA', nombre: 'Anuladas' }] }], (r) => [
+    r.total ? h('p', { class: 'tenue' }, 'Ventas vigentes: ' + r.totales.ventas + ' por ' + dinero(r.totales.total) + '. Vendido a cuenta: ' + dinero(r.totales.pendiente) + '.') : null,
+    tabla([
+      { t: 'Venta', v: (v) => ['N.º ' + v.numero + ' ', v.estado === 'ANULADA' ? h('span', { class: 'marca mal' }, 'Anulada') : ''] }, { t: 'Fecha', v: (v) => fecha(v.fecha) + ' ' + hora(v.fechaHora) },
+      { t: 'Cliente', v: (v) => v.clienteNombre }, { t: 'Vendedor', v: (v) => v.usuarioNombre }, { t: 'A cuenta', der: true, v: (v) => (v.pendiente ? dinero(v.pendiente) : '') }, { t: 'Total', der: true, v: (v) => dinero(v.total) }
+    ], r.filas, { clic: (v) => mostrarVenta(v.ventaId, () => l.cargar(r.pagina)), clase: (v) => (v.estado === 'ANULADA' ? 'tachado' : ''), vacio: 'No hay ventas con esos filtros.' })]);
+  main.replaceChildren(encabezado('Ventas', puede('ventas.crear') && h('button', { class: 'boton principal', type: 'button', onclick: () => ir('vender') }, 'Nueva venta')), l.el);
+}
+
+async function mostrarVenta(ventaId, luego = () => {}) {
+  let r;
+  try { r = await llamar('ventas.detalle', { ventaId }); } catch (e) { return avisar(e.message, true); }
+  const v = r.venta;
+  const armar = () => h('div', { class: 'comprobante' },
+    E.config.marca.logo ? h('img', { src: E.config.marca.logo, alt: '' }) : null,
+    h('h2', {}, E.config.empresa.nombreComercial), h('p', { class: 'chico tenue' }, [E.config.empresa.direccion, E.config.empresa.telefono, E.config.empresa.email].filter(Boolean).join(' · ')),
+    h('div', { class: 'leyenda' }, v.estado === 'ANULADA' ? 'VENTA ANULADA' : 'COMPROBANTE INTERNO · NO VÁLIDO COMO FACTURA'),
+    h('p', {}, h('b', {}, 'Venta N.º ' + v.numero), ' · ' + fecha(v.fecha) + ' ' + hora(v.fechaHora) + ' · ' + v.canal, h('br'), 'Cliente: ' + v.clienteNombre, h('br'),
+      v.entrega === 'REPARTO' ? 'Reparto a: ' + v.direccionEntrega : 'Retira el cliente', h('br'), 'Atendió: ' + v.usuarioNombre),
+    tabla([{ t: 'Producto', v: (d) => d.productoNombre }, { t: 'Cantidad', der: true, v: (d) => numero(d.cantidad) + ' ' + d.presentacionNombre }, { t: 'Precio', der: true, v: (d) => dinero(d.precioBase) },
+      v.descuentoLineas ? { t: 'Descuento', der: true, v: (d) => (d.descuentoLinea ? '− ' + dinero(d.descuentoLinea) : '') } : null,
+      { t: 'Importe', der: true, v: (d) => dinero((cent(d.neto) + cent(d.descuentoGlobal)) / 100) }], r.lineas),
+    h('div', { class: 'totales' }, v.descuentoGlobal ? h('div', {}, h('span', {}, 'Descuento global ' + numero(v.descuentoGlobalPorc) + ' %'), h('span', {}, '− ' + dinero(v.descuentoGlobal))) : null,
+      h('div', { class: 'total' }, h('span', {}, 'Total'), h('span', {}, dinero(v.total))),
+      r.pagos.map((p) => h('div', {}, h('span', {}, p.medio), h('span', {}, dinero(p.importe)))), v.pendiente ? h('div', {}, h('b', {}, 'A cuenta corriente'), h('b', {}, dinero(v.pendiente))) : null),
+    v.observaciones ? h('p', {}, 'Observaciones: ' + v.observaciones) : null,
+    v.estado === 'ANULADA' ? h('p', { class: 'mal' }, 'Anulada por ' + v.anuladaPorNombre + '. Motivo: ' + v.anulacionMotivo) : null);
+  const d = dialogo('Venta N.º ' + v.numero, armar(), [
+    v.estado === 'CONFIRMADA' && puede('ventas.anular') ? h('button', { class: 'boton peligro', type: 'button', onclick: () => { d.close(); pedirAnulacion('la venta N.º ' + v.numero, 'ventas.anular', v.ventaId, luego); } }, 'Anular venta') : null,
+    h('button', { class: 'boton principal', type: 'button', onclick: () => { document.getElementById('impresion').replaceChildren(armar()); window.print(); } }, 'Imprimir')].filter(Boolean));
+}
+</script>
