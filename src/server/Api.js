@@ -65,6 +65,7 @@ function ejecutar_(peticion) {
   const ctx = { token: pet.token, ahora: new Date().toISOString() };
   if (accion.ambito === 'publico') return accion.fn(ctx, datos);
 
+  actualizarCentral_();
   ctx.usuario = identificar_(pet.token);
   ctx.esPlataforma = esPlataforma_(ctx.usuario);
   if (accion.ambito === 'plataforma' && !ctx.esPlataforma) throw new ErrorApp('SIN_PERMISO', 'Acción reservada al administrador de la plataforma.');
@@ -109,6 +110,7 @@ function autorizar_(ctx, empresaId, nombreAccion, accion) {
   ctx.membresia = m;
   ctx.permisos = ctx.esPlataforma ? Object.keys(PERMISOS) : permisosDe_(m);
   ctx.puede = (p) => ctx.permisos.indexOf(p) >= 0;
+  if (!estructuraAlDia_(empresa.empresaId)) completarEmpresa_(ctx, empresa.empresaId, true);
   ctx.db = new Db(empresa.spreadsheetId, TABLAS_EMPRESA);
   if (accion.permiso && !ctx.puede(accion.permiso)) {
     registrarDenegado_(ctx, nombreAccion);

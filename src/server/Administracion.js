@@ -54,8 +54,9 @@ function crearEmpresa_(ctx, datos) {
 }
 
 /** Idempotente: crea la planilla si falta, hojas, columnas y parámetros ausentes; nunca pisa datos. */
-function completarEmpresa_(ctx, empresaId) {
+function completarEmpresa_(ctx, empresaId, soloSiFalta) {
   return conBloqueo_(() => {
+    if (soloSiFalta && estructuraAlDia_(empresaId)) return null; // otra ejecución la completó mientras se esperaba
     const db = dbCentral_();
     const e = db.porId('Empresas', empresaId);
     if (!e) throw new ErrorApp('NO_ENCONTRADO', 'La empresa no existe.');
@@ -98,6 +99,7 @@ function completarEmpresa_(ctx, empresaId) {
       tx.auditar('EMPRESA_ACTIVADA', 'Empresa', empresaId);
       tx.confirmar({});
     }
+    marcarEstructura_(empresaId);
     CacheService.getScriptCache().remove('directorio');
     return { empresaId, cambios, problemas };
   });
@@ -264,8 +266,7 @@ function validarConfig_(clave, v, antes) {
   if (clave === 'compras') {
     objeto_(v, 'Ingresos');
     return {
-      actualizarCosto: uno_(v.actualizarCosto, ['ULTIMO', 'PROMEDIO', 'NO'], 'Costo del producto'),
-      distribucion: uno_(v.distribucion, ['VALOR', 'CANTIDAD'], 'Reparto de gastos adicionales')
+      actualizarCosto: uno_(v.actualizarCosto, ['ULTIMO', 'PROMEDIO', 'NO'], 'Costo del producto')
     };
   }
   // Listas: los elementos usados en el historial no se borran, se desactivan.

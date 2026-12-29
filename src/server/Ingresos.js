@@ -2,8 +2,9 @@
  * Ingresos de mercadería y proveedores. Reglas:
  *  1. El stock sube solo por lo efectivamente recibido, en unidad base. La recepción puede ser parcial y completarse después.
  *  2. Total = productos − descuento + gastos adicionales (flete, combustible). El pago sale de los medios elegidos; el resto queda como deuda.
- *  3. Descuento y adicionales se reparten entre las líneas por valor o por cantidad (Configuración), con suma exacta al centavo.
- *  4. Costo final por unidad base = (importe − descuento + adicional) ÷ cantidad en unidad base. Sin costo cargado, queda sin calcular.
+ *  3. El flete y demás adicionales se pagan y quedan registrados, pero NO forman parte del costo de ningún producto: los cubre el margen.
+ *     El descuento sí se reparte entre las líneas por valor, con suma exacta al centavo.
+ *  4. Costo final por unidad base = (importe − descuento) ÷ cantidad en unidad base. Sin costo cargado, queda sin calcular.
  *  5. Al recibir, el costo del producto pasa a ser el último o el promedio ponderado (Configuración). No es un gasto operativo.
  */
 function accionesIngresos_() {
@@ -143,10 +144,6 @@ function confirmarIngreso_(ctx, datos) {
   if (descuento > subtotal) fallo_('El descuento supera el valor de los productos.');
   const extra = adicionales.reduce((a, x) => a + cent_(x.importe), 0);
   const total = subtotal - descuento + extra;
-  const distribucion = ctx.config.compras.distribucion;
-  // Si ningún producto tiene costo, el valor no sirve como criterio y se reparte por cantidad.
-  const bases = distribucion === 'VALOR' && subtotal ? lineas.map((l) => l.importe) : lineas.map((l) => l.cantidadBase);
-  const adic = repartir_(extra, bases);
   const desc = repartir_(descuento, lineas.map((l) => l.importe));
 
   const pagos = validarPagos_(ctx, datos.pagos || []);
@@ -164,7 +161,7 @@ function confirmarIngreso_(ctx, datos) {
     ingresoId, numero, fecha, fechaHora: ctx.ahora, usuarioId: ctx.usuario.usuarioId, usuarioNombre: ctx.membresia.nombre,
     proveedorId: proveedor ? proveedor.proveedorId : null, proveedorNombre: nombre, comprobante: texto_(datos.comprobante, 'Remito o factura', { max: 60 }),
     subtotal: pesos_(subtotal), descuento: pesos_(descuento), adicionales: pesos_(extra), adicionalesDetalle: adicionales.length ? JSON.stringify(adicionales) : null,
-    distribucion, total: pesos_(total), pagado: pesos_(pagado), pendiente: pesos_(pendiente),
+    total: pesos_(total), pagado: pesos_(pagado), pendiente: pesos_(pendiente),
     recepcion: completa ? 'COMPLETA' : lineas.some((l) => l.recibidaBase) ? 'PARCIAL' : 'PENDIENTE',
     observaciones: texto_(datos.observaciones, 'Observaciones', { max: 500 }), estado: 'CONFIRMADO', opId: ctx.tx.meta.opId
   });
@@ -172,8 +169,8 @@ function confirmarIngreso_(ctx, datos) {
     const d = ctx.tx.insertar('IngresosDetalle', {
       detalleId: nuevoId_('ide'), ingresoId, linea: i + 1, productoId: l.producto.productoId, productoNombre: l.producto.nombre,
       presentacionId: l.pres.presentacionId, presentacionNombre: l.pres.nombre, factor: l.pres.factor, cantidad: l.cantidad, cantidadBase: l.cantidadBase,
-      recibidaBase: 0, canceladaBase: 0, costoUnitario: l.costo, importe: pesos_(l.importe), descuento: pesos_(desc[i]), adicional: pesos_(adic[i]),
-      costoFinalBase: l.costo === null ? null : redondear_(pesos_(l.importe - desc[i] + adic[i]) / l.cantidadBase, 4)
+      recibidaBase: 0, canceladaBase: 0, costoUnitario: l.costo, importe: pesos_(l.importe), descuento: pesos_(desc[i]),
+      costoFinalBase: l.costo === null ? null : redondear_(pesos_(l.importe - desc[i]) / l.cantidadBase, 4)
     });
     if (l.recibidaBase) recibirLinea_(ctx, d, l.recibidaBase, l.lote, l.vencimiento);
   });
@@ -265,7 +262,7 @@ function listarIngresos_(ctx, datos) {
     (!q || normalizar_([i.numero, i.proveedorNombre, i.comprobante].join(' ')).indexOf(q) >= 0)).reverse();
   const r = paginar_(filas, datos);
   const vigentes = filas.filter((i) => i.estado === 'CONFIRMADO');
-  r.totales = { ingresos: vigentes.length, total: pesos_(vigentes.reduce((a, i) => a + cent_(i.total), 0)), pendiente: pesos_(vigentes.reduce((a, i) => a + cent_(i.pendiente), 0)) };
+  r.totales = { ingresos: vigentes.length, adicionales: pesos_(vigentes.reduce((a, i) => a + cent_(i.adicionales), 0)), total: pesos_(vigentes.reduce((a, i) => a + cent_(i.total), 0)), pendiente: pesos_(vigentes.reduce((a, i) => a + cent_(i.pendiente), 0)) };
   return r;
 }
 

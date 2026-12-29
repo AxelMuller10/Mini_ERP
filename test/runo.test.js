@@ -96,9 +96,10 @@ test('11. ingreso completo: normaliza unidades, suma stock, descuenta caja y act
   assert.equal(e.prod(e.cola).stock, 60);
   assert.equal(e.prod(e.queso).stock, 5.5);
   assert.equal(e.saldo(), 42800);
-  // Flete por valor: 30000/52000 de 5200 = 3000, sobre 60 unidades suma 50
-  assert.equal(e.prod(e.cola).costo, 550);
-  assert.equal(e.prod(e.queso).costo, 4400);
+  // El flete se paga y queda en el ingreso, pero no entra en el costo: 3000 / 6 y 4000
+  assert.equal(e.prod(e.cola).costo, 500);
+  assert.equal(e.prod(e.queso).costo, 4000);
+  assert.equal(e.g.tabla(e.ssA, 'Ingresos')[0].adicionales, 5200);
   assert.equal(e.g.tabla(e.ssA, 'Ingresos').length, 1);
   assert.equal(e.admin.ok('inicio.resumen').gastosMes, 0, 'la compra no es gasto operativo');
   assert.equal(e.oper.falla('ingresos.confirmar', d).codigo, 'SIN_PERMISO');
@@ -144,7 +145,7 @@ test('ingreso: descuento, costo promedio, sin costo y validaciones', () => {
   const e = base();
   const ing = (o, extra) => Object.assign({ proveedorId: e.prv, items: [Object.assign({ productoId: e.cola, cantidad: 10, costoUnitario: 800 }, o)], pagos: [] }, extra);
   e.admin.ok('stock.contar', { items: [{ productoId: e.cola, contado: 10 }] });
-  e.admin.ok('config.guardar', { compras: { actualizarCosto: 'PROMEDIO', distribucion: 'CANTIDAD' } });
+  e.admin.ok('config.guardar', { compras: { actualizarCosto: 'PROMEDIO' } });
   e.admin.ok('ingresos.confirmar', ing({}, { descuento: 1000 })); // 7000/10 = 700; promedio con 600 = 650
   assert.equal(e.prod(e.cola).costo, 650);
   e.admin.ok('ingresos.confirmar', ing({ costoUnitario: null }));
@@ -350,4 +351,33 @@ test('actualizar desde la 0.3.0: dueño, código de barras y colores se migran; 
   assert.equal(e.admin.ok('config.leer').marca.colorPrimario, '#141b2d');
   assert.equal(e.admin.ok('usuarios.listar').filas[0].rol, 'DUENO');
   e.admin.ok('aportes.listar');
+});
+
+test('código nuevo sobre planillas de la 0.3.0, sin ejecutar instalar: la primera solicitud completa la estructura', () => {
+  const e = base();
+  e.admin.ok('stock.contar', { items: [{ productoId: e.cola, contado: 10 }] });
+  // Como la dejó la 0.3.0: sin las columnas ni las hojas nuevas, y sin marca de versión.
+  const vieja = (id, hojas, columnas) => {
+    const ss = e.g.planillas.get(id);
+    ss.hojas = ss.hojas.filter((h) => !hojas.includes(h.nombre));
+    ss.hojas.forEach((h) => {
+      const quitar = (columnas[h.nombre] || []).map((c) => h.datos[0].indexOf(c));
+      h.datos = h.datos.map((f) => f.filter((_, i) => !quitar.includes(i)));
+      if (h.nombre === 'Esquema') h.datos[1][1] = 2;
+    });
+  };
+  const nuevas = ['CodigosBarras', 'Lotes', 'MovLotes', 'Proveedores', 'MovProveedores', 'Ingresos', 'IngresosDetalle', 'Recepciones', 'Aportes'];
+  [e.ssA, e.ssB].forEach((id) => vieja(id, nuevas, { Productos: ['kgPorUnidad', 'controlaVencimiento', 'revisar'] }));
+  vieja(e.g.central().id, ['Respaldos'], {});
+  [...e.g.props.keys()].filter((k) => k.startsWith('ESQUEMA_')).forEach((k) => e.g.props.delete(k));
+  e.g.limpiarCache();
+  const p = e.oper.ok('productos.catalogo').productos.find((x) => x.productoId === e.cola);
+  assert.deepEqual([p.stock, p.kgPorUnidad, p.precio > 0], [10, null, true]);
+  assert.equal(e.admin.ok('ingresos.listar').total, 0);
+  assert.equal(e.adminB.ok('productos.catalogo').productos.length, 0);
+  assert.ok(e.g.planillas.get(e.g.central().id).getSheetByName('Respaldos'));
+  const hechas = () => e.g.tabla(e.ssA, 'Auditoria').filter((x) => x.accion === 'ESTRUCTURA_COMPLETADA').length;
+  const antes = hechas();
+  e.admin.ok('productos.catalogo'); e.g.limpiarCache(); e.admin.ok('productos.catalogo');
+  assert.equal(hechas(), antes, 'se completa una sola vez');
 });

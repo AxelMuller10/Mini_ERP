@@ -3,7 +3,7 @@
  * Para evolucionar: agregar columnas AL FINAL (o tablas) y subir VERSION_ESQUEMA.
  * asegurarEsquema_ aplica los agregados sin tocar los datos existentes.
  */
-const VERSION_APP = '2.0.0';
+const VERSION_APP = '2.0.1';
 const VERSION_ESQUEMA = 3;
 
 const TABLAS_COMUNES = {
@@ -40,10 +40,10 @@ const TABLAS_EMPRESA = Object.assign({
     'modificadoEn'],
   MovProveedores: ['movProveedorId', 'fecha', 'fechaHora', 'proveedorId', 'tipo', 'importe', 'refTipo', 'refId', 'detalle', 'usuarioId', 'opId'],
   Ingresos: ['ingresoId', 'numero', 'fecha', 'fechaHora', 'usuarioId', 'usuarioNombre', 'proveedorId', 'proveedorNombre', 'comprobante',
-    'subtotal', 'descuento', 'adicionales', 'adicionalesDetalle', 'distribucion', 'total', 'pagado', 'pendiente', 'recepcion', 'observaciones',
+    'subtotal', 'descuento', 'adicionales', 'adicionalesDetalle', 'total', 'pagado', 'pendiente', 'recepcion', 'observaciones',
     'estado', 'anuladaEn', 'anuladaPor', 'anulacionMotivo', 'opId'],
   IngresosDetalle: ['detalleId', 'ingresoId', 'linea', 'productoId', 'productoNombre', 'presentacionId', 'presentacionNombre', 'factor',
-    'cantidad', 'cantidadBase', 'recibidaBase', 'canceladaBase', 'costoUnitario', 'importe', 'descuento', 'adicional', 'costoFinalBase'],
+    'cantidad', 'cantidadBase', 'recibidaBase', 'canceladaBase', 'costoUnitario', 'importe', 'descuento', 'costoFinalBase'],
   Recepciones: ['recepcionId', 'ingresoId', 'detalleId', 'productoId', 'cantidadBase', 'loteId', 'fecha', 'fechaHora', 'usuarioId', 'opId'],
   Clientes: ['clienteId', 'nombre', 'telefono', 'email', 'direccion', 'observaciones', 'limiteCredito', 'estado',
     'version', 'creadoEn', 'modificadoEn'],
@@ -86,7 +86,7 @@ function configInicial_(nombreEmpresa) {
     regional: { moneda: 'ARS', zonaHoraria: 'America/Argentina/Buenos_Aires' },
     ventas: { descuentoMaxPorc: 0, globalSobrePromociones: false },
     inventario: { umbralGeneral: null, diasVencimiento: 30 },
-    compras: { actualizarCosto: 'ULTIMO', distribucion: 'VALOR' },
+    compras: { actualizarCosto: 'ULTIMO' },
     canales: lista([['mostrador', 'Mostrador'], ['whatsapp', 'WhatsApp']]),
     mediosPago: lista([['efectivo', 'Efectivo'], ['transferencia', 'Transferencia bancaria'], ['debito', 'Tarjeta de débito'],
       ['credito', 'Tarjeta de crédito'], ['mercadopago', 'Mercado Pago']]),

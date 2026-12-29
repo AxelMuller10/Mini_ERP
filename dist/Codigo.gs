@@ -56,8 +56,9 @@ function crearEmpresa_(ctx, datos) {
 }
 
 /** Idempotente: crea la planilla si falta, hojas, columnas y parámetros ausentes; nunca pisa datos. */
-function completarEmpresa_(ctx, empresaId) {
+function completarEmpresa_(ctx, empresaId, soloSiFalta) {
   return conBloqueo_(() => {
+    if (soloSiFalta && estructuraAlDia_(empresaId)) return null; // otra ejecución la completó mientras se esperaba
     const db = dbCentral_();
     const e = db.porId('Empresas', empresaId);
     if (!e) throw new ErrorApp('NO_ENCONTRADO', 'La empresa no existe.');
@@ -100,6 +101,7 @@ function completarEmpresa_(ctx, empresaId) {
       tx.auditar('EMPRESA_ACTIVADA', 'Empresa', empresaId);
       tx.confirmar({});
     }
+    marcarEstructura_(empresaId);
     CacheService.getScriptCache().remove('directorio');
     return { empresaId, cambios, problemas };
   });
@@ -266,8 +268,7 @@ function validarConfig_(clave, v, antes) {
   if (clave === 'compras') {
     objeto_(v, 'Ingresos');
     return {
-      actualizarCosto: uno_(v.actualizarCosto, ['ULTIMO', 'PROMEDIO', 'NO'], 'Costo del producto'),
-      distribucion: uno_(v.distribucion, ['VALOR', 'CANTIDAD'], 'Reparto de gastos adicionales')
+      actualizarCosto: uno_(v.actualizarCosto, ['ULTIMO', 'PROMEDIO', 'NO'], 'Costo del producto')
     };
   }
   // Listas: los elementos usados en el historial no se borran, se desactivan.
@@ -378,6 +379,7 @@ function ejecutar_(peticion) {
   const ctx = { token: pet.token, ahora: new Date().toISOString() };
   if (accion.ambito === 'publico') return accion.fn(ctx, datos);
 
+  actualizarCentral_();
   ctx.usuario = identificar_(pet.token);
   ctx.esPlataforma = esPlataforma_(ctx.usuario);
   if (accion.ambito === 'plataforma' && !ctx.esPlataforma) throw new ErrorApp('SIN_PERMISO', 'Acción reservada al administrador de la plataforma.');
@@ -422,6 +424,7 @@ function autorizar_(ctx, empresaId, nombreAccion, accion) {
   ctx.membresia = m;
   ctx.permisos = ctx.esPlataforma ? Object.keys(PERMISOS) : permisosDe_(m);
   ctx.puede = (p) => ctx.permisos.indexOf(p) >= 0;
+  if (!estructuraAlDia_(empresa.empresaId)) completarEmpresa_(ctx, empresa.empresaId, true);
   ctx.db = new Db(empresa.spreadsheetId, TABLAS_EMPRESA);
   if (accion.permiso && !ctx.puede(accion.permiso)) {
     registrarDenegado_(ctx, nombreAccion);
@@ -1023,7 +1026,7 @@ function jsonCelda_(v) {
  * Para evolucionar: agregar columnas AL FINAL (o tablas) y subir VERSION_ESQUEMA.
  * asegurarEsquema_ aplica los agregados sin tocar los datos existentes.
  */
-const VERSION_APP = '2.0.0';
+const VERSION_APP = '2.0.1';
 const VERSION_ESQUEMA = 3;
 
 const TABLAS_COMUNES = {
@@ -1060,10 +1063,10 @@ const TABLAS_EMPRESA = Object.assign({
     'modificadoEn'],
   MovProveedores: ['movProveedorId', 'fecha', 'fechaHora', 'proveedorId', 'tipo', 'importe', 'refTipo', 'refId', 'detalle', 'usuarioId', 'opId'],
   Ingresos: ['ingresoId', 'numero', 'fecha', 'fechaHora', 'usuarioId', 'usuarioNombre', 'proveedorId', 'proveedorNombre', 'comprobante',
-    'subtotal', 'descuento', 'adicionales', 'adicionalesDetalle', 'distribucion', 'total', 'pagado', 'pendiente', 'recepcion', 'observaciones',
+    'subtotal', 'descuento', 'adicionales', 'adicionalesDetalle', 'total', 'pagado', 'pendiente', 'recepcion', 'observaciones',
     'estado', 'anuladaEn', 'anuladaPor', 'anulacionMotivo', 'opId'],
   IngresosDetalle: ['detalleId', 'ingresoId', 'linea', 'productoId', 'productoNombre', 'presentacionId', 'presentacionNombre', 'factor',
-    'cantidad', 'cantidadBase', 'recibidaBase', 'canceladaBase', 'costoUnitario', 'importe', 'descuento', 'adicional', 'costoFinalBase'],
+    'cantidad', 'cantidadBase', 'recibidaBase', 'canceladaBase', 'costoUnitario', 'importe', 'descuento', 'costoFinalBase'],
   Recepciones: ['recepcionId', 'ingresoId', 'detalleId', 'productoId', 'cantidadBase', 'loteId', 'fecha', 'fechaHora', 'usuarioId', 'opId'],
   Clientes: ['clienteId', 'nombre', 'telefono', 'email', 'direccion', 'observaciones', 'limiteCredito', 'estado',
     'version', 'creadoEn', 'modificadoEn'],
@@ -1106,7 +1109,7 @@ function configInicial_(nombreEmpresa) {
     regional: { moneda: 'ARS', zonaHoraria: 'America/Argentina/Buenos_Aires' },
     ventas: { descuentoMaxPorc: 0, globalSobrePromociones: false },
     inventario: { umbralGeneral: null, diasVencimiento: 30 },
-    compras: { actualizarCosto: 'ULTIMO', distribucion: 'VALOR' },
+    compras: { actualizarCosto: 'ULTIMO' },
     canales: lista([['mostrador', 'Mostrador'], ['whatsapp', 'WhatsApp']]),
     mediosPago: lista([['efectivo', 'Efectivo'], ['transferencia', 'Transferencia bancaria'], ['debito', 'Tarjeta de débito'],
       ['credito', 'Tarjeta de crédito'], ['mercadopago', 'Mercado Pago']]),
@@ -1442,8 +1445,9 @@ function resumen_(ctx) {
  * Ingresos de mercadería y proveedores. Reglas:
  *  1. El stock sube solo por lo efectivamente recibido, en unidad base. La recepción puede ser parcial y completarse después.
  *  2. Total = productos − descuento + gastos adicionales (flete, combustible). El pago sale de los medios elegidos; el resto queda como deuda.
- *  3. Descuento y adicionales se reparten entre las líneas por valor o por cantidad (Configuración), con suma exacta al centavo.
- *  4. Costo final por unidad base = (importe − descuento + adicional) ÷ cantidad en unidad base. Sin costo cargado, queda sin calcular.
+ *  3. El flete y demás adicionales se pagan y quedan registrados, pero NO forman parte del costo de ningún producto: los cubre el margen.
+ *     El descuento sí se reparte entre las líneas por valor, con suma exacta al centavo.
+ *  4. Costo final por unidad base = (importe − descuento) ÷ cantidad en unidad base. Sin costo cargado, queda sin calcular.
  *  5. Al recibir, el costo del producto pasa a ser el último o el promedio ponderado (Configuración). No es un gasto operativo.
  */
 function accionesIngresos_() {
@@ -1583,10 +1587,6 @@ function confirmarIngreso_(ctx, datos) {
   if (descuento > subtotal) fallo_('El descuento supera el valor de los productos.');
   const extra = adicionales.reduce((a, x) => a + cent_(x.importe), 0);
   const total = subtotal - descuento + extra;
-  const distribucion = ctx.config.compras.distribucion;
-  // Si ningún producto tiene costo, el valor no sirve como criterio y se reparte por cantidad.
-  const bases = distribucion === 'VALOR' && subtotal ? lineas.map((l) => l.importe) : lineas.map((l) => l.cantidadBase);
-  const adic = repartir_(extra, bases);
   const desc = repartir_(descuento, lineas.map((l) => l.importe));
 
   const pagos = validarPagos_(ctx, datos.pagos || []);
@@ -1604,7 +1604,7 @@ function confirmarIngreso_(ctx, datos) {
     ingresoId, numero, fecha, fechaHora: ctx.ahora, usuarioId: ctx.usuario.usuarioId, usuarioNombre: ctx.membresia.nombre,
     proveedorId: proveedor ? proveedor.proveedorId : null, proveedorNombre: nombre, comprobante: texto_(datos.comprobante, 'Remito o factura', { max: 60 }),
     subtotal: pesos_(subtotal), descuento: pesos_(descuento), adicionales: pesos_(extra), adicionalesDetalle: adicionales.length ? JSON.stringify(adicionales) : null,
-    distribucion, total: pesos_(total), pagado: pesos_(pagado), pendiente: pesos_(pendiente),
+    total: pesos_(total), pagado: pesos_(pagado), pendiente: pesos_(pendiente),
     recepcion: completa ? 'COMPLETA' : lineas.some((l) => l.recibidaBase) ? 'PARCIAL' : 'PENDIENTE',
     observaciones: texto_(datos.observaciones, 'Observaciones', { max: 500 }), estado: 'CONFIRMADO', opId: ctx.tx.meta.opId
   });
@@ -1612,8 +1612,8 @@ function confirmarIngreso_(ctx, datos) {
     const d = ctx.tx.insertar('IngresosDetalle', {
       detalleId: nuevoId_('ide'), ingresoId, linea: i + 1, productoId: l.producto.productoId, productoNombre: l.producto.nombre,
       presentacionId: l.pres.presentacionId, presentacionNombre: l.pres.nombre, factor: l.pres.factor, cantidad: l.cantidad, cantidadBase: l.cantidadBase,
-      recibidaBase: 0, canceladaBase: 0, costoUnitario: l.costo, importe: pesos_(l.importe), descuento: pesos_(desc[i]), adicional: pesos_(adic[i]),
-      costoFinalBase: l.costo === null ? null : redondear_(pesos_(l.importe - desc[i] + adic[i]) / l.cantidadBase, 4)
+      recibidaBase: 0, canceladaBase: 0, costoUnitario: l.costo, importe: pesos_(l.importe), descuento: pesos_(desc[i]),
+      costoFinalBase: l.costo === null ? null : redondear_(pesos_(l.importe - desc[i]) / l.cantidadBase, 4)
     });
     if (l.recibidaBase) recibirLinea_(ctx, d, l.recibidaBase, l.lote, l.vencimiento);
   });
@@ -1705,7 +1705,7 @@ function listarIngresos_(ctx, datos) {
     (!q || normalizar_([i.numero, i.proveedorNombre, i.comprobante].join(' ')).indexOf(q) >= 0)).reverse();
   const r = paginar_(filas, datos);
   const vigentes = filas.filter((i) => i.estado === 'CONFIRMADO');
-  r.totales = { ingresos: vigentes.length, total: pesos_(vigentes.reduce((a, i) => a + cent_(i.total), 0)), pendiente: pesos_(vigentes.reduce((a, i) => a + cent_(i.pendiente), 0)) };
+  r.totales = { ingresos: vigentes.length, adicionales: pesos_(vigentes.reduce((a, i) => a + cent_(i.adicionales), 0)), total: pesos_(vigentes.reduce((a, i) => a + cent_(i.total), 0)), pendiente: pesos_(vigentes.reduce((a, i) => a + cent_(i.pendiente), 0)) };
   return r;
 }
 
@@ -1748,12 +1748,41 @@ function instalar() {
   // Al actualizar de versión, completa también la estructura de cada empresa. No toca los datos cargados.
   const ctx = { ahora: new Date().toISOString(), usuario: dbCentral_().filas('Usuarios').find((u) => u.email === email) };
   const empresas = dbCentral_().filas('Empresas').map((e) => {
-    const r = completarEmpresa_(ctx, e.empresaId);
+    let r;
+    // Una empresa con problemas no impide actualizar las demás.
+    try { r = completarEmpresa_(ctx, e.empresaId); } catch (err) { console.error(String((err && err.stack) || err)); return e.nombre + ': NO SE ACTUALIZÓ. ' + (err && err.message); }
     return e.nombre + ': ' + (r.cambios.join('; ') || 'sin cambios') + (r.problemas.length ? '. PROBLEMAS: ' + r.problemas.join('; ') : '');
   });
   const resumen = [central].concat(empresas).join('\n');
   console.log(resumen);
   return resumen;
+}
+
+/**
+ * Al publicar código nuevo, la planilla puede tener todavía la estructura anterior. La primera solicitud la completa sola,
+ * así la aplicación no depende de que alguien se acuerde de ejecutar instalar(). id: una empresa o 'central'.
+ */
+function estructuraAlDia_(id) {
+  const clave = 'ESQUEMA_' + id;
+  const cache = CacheService.getScriptCache();
+  if (cache.get(clave) === String(VERSION_ESQUEMA)) return true;
+  if (props_().getProperty(clave) !== String(VERSION_ESQUEMA)) return false;
+  cache.put(clave, String(VERSION_ESQUEMA), 21600);
+  return true;
+}
+
+function marcarEstructura_(id) {
+  if (props_().getProperty('ESQUEMA_' + id) !== String(VERSION_ESQUEMA)) props_().setProperty('ESQUEMA_' + id, String(VERSION_ESQUEMA));
+}
+
+function actualizarCentral_() {
+  if (estructuraAlDia_('central')) return;
+  conBloqueo_(() => {
+    if (estructuraAlDia_('central')) return;
+    asegurarEsquema_(SpreadsheetApp.openById(dbCentral_().spreadsheetId), TABLAS_CENTRAL);
+    SpreadsheetApp.flush();
+    marcarEstructura_('central');
+  });
 }
 
 function instalarCentral_(email) {
@@ -1783,6 +1812,7 @@ function instalarCentral_(email) {
       tx.auditar('INSTALACION', 'Plataforma', 'central', null, cambios);
       tx.confirmar({});
     }
+    marcarEstructura_('central');
     CacheService.getScriptCache().remove('directorio');
     return 'RUNO ' + VERSION_APP + '. Registro central, cambios: ' + (cambios.join('; ') || 'ninguno') + '. Problemas: ' +
       (verificarEsquema_(ss, TABLAS_CENTRAL).join('; ') || 'ninguno');
@@ -2589,6 +2619,7 @@ function accionesRespaldos_() {
  */
 function respaldar() {
   const inicio = Date.now();
+  actualizarCentral_();
   const dias = Number(props_().getProperty('RESPALDO_DIAS')) || 7;
   const limite = new Date(inicio - dias * 86400000 + 3600000).toISOString();
   const db = dbCentral_();

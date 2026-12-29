@@ -147,7 +147,7 @@ grabarCamara();
   await a.waitForSelector('dialog >> text=NO FISCAL');
   await foto(a, '03i-ingreso-registrado');
   await a.click('dialog .cerrar');
-  assert.equal(e.g.tabla(e.ssA, 'IngresosDetalle')[0].costoFinalBase, 110);
+  assert.equal(e.g.tabla(e.ssA, 'IngresosDetalle')[0].costoFinalBase, 100, 'el flete no entra en el costo');
   assert.equal(e.g.tabla(e.ssA, 'CodigosBarras').filter((c) => String(c.codigo) === CODIGO)[0].cantidad, 6);
   assert.ok(e.g.tabla(e.ssA, 'Auditoria').some((x) => x.accion === 'EGRESO_SIN_SALDO'));
   // La misma lectura en Ventas, por foto y por lector USB

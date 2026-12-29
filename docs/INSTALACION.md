@@ -92,10 +92,10 @@ Con una empresa de prueba, y anotando el resultado de cada punto:
 
 ## Actualizar
 
-La actualización de 0.3.0 a 2.0.0 conserva todos los datos. Antes, hacé una copia de las planillas (*Archivo → Crear una copia*).
+La actualización de 0.3.0 a 2.0.1 conserva todos los datos. Antes, hacé una copia de las planillas (*Archivo → Crear una copia*).
 
 1. Reemplazá el contenido de `Código.gs`, `index.html` y `appsscript.json` por los de `dist/`.
-2. Ejecutá `instalar`: completa la central y todas las empresas, convierte los códigos de barras cargados y muestra qué cambió. Repetirla no tiene efecto.
+2. Ejecutá `instalar`: completa la central y todas las empresas, convierte los códigos de barras cargados y muestra qué cambió. Repetirla no tiene efecto. Si te olvidás, la aplicación se completa sola la primera vez que alguien entra, y esa carga tarda más.
 3. **Implementar → Administrar implementaciones → Editar → Nueva versión**. No crees otra implementación: cambiaría la URL y dejaría de funcionar el ingreso.
 
 ## Mantenimiento

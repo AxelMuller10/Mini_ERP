@@ -1,6 +1,6 @@
-# Estado: 2.0.0 (RUNO)
+# Estado: 2.0.1 (RUNO)
 
-La 0.3.0 está instalada en Google y su ingreso con una segunda cuenta funciona. **La 2.0.0 todavía no se probó en Google real:** falta la lista de INSTALACION.md, punto 7.
+La 0.3.0 está instalada en Google y su ingreso con una segunda cuenta funciona. **La versión 2 todavía no se probó completa en Google real:** falta la lista de INSTALACION.md, punto 7.
 
 ## Funciona (verificado en simulador y en Chrome)
 
@@ -27,10 +27,10 @@ La 0.3.0 está instalada en Google y su ingreso con una segunda cuenta funciona.
 
 ## Pruebas ejecutadas
 
-- `npm test`: 55 de 55.
+- `npm test`: 56 de 56.
 - `npm run test:interfaz`: recorrido completo en Chrome a 1280 y 390 px, con cámara simulada, sin errores. Corrido con datos de demostración y con el catálogo real.
 - Los códigos generados (EAN-13, UPC-A, Code 128) se dibujaron y se volvieron a leer con el mismo lector que usa la aplicación.
-- Actualización desde la 0.3.0 con datos creados por esa versión: conserva todo, y repetir `instalar` no cambia nada.
+- Actualización desde la 0.3.0 con datos creados por esa versión: conserva todo, y repetir `instalar` no cambia nada. También se completa sola si se publica el código sin ejecutar `instalar`.
 
 **El simulador no reproduce** cuotas, demoras, autorizaciones de Google ni dos ejecuciones realmente simultáneas.
 
@@ -53,7 +53,6 @@ La 0.3.0 está instalada en Google y su ingreso con una segunda cuenta funciona.
 | Las promociones no se suman: gana la más conveniente y el descuento manual la reemplaza | `calcularVenta_` en `Ventas.js` |
 | El descuento global no alcanza a promociones, combos ni precios especiales | Configuración |
 | El costo del producto pasa a ser el de la última compra | Configuración |
-| Flete y combustible se reparten por valor | Configuración |
 | El operador puede vincular códigos, pero no ve ingresos ni costos | Usuarios |
 | Aviso de vencimiento: 30 días | Configuración |
 | La semana empieza el lunes | `Finanzas.js` |

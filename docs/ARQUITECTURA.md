@@ -16,6 +16,7 @@ Navegador ── google.script.run ──► api() ─► identidad ─► empre
 | Escritura | API de Sheets, `batchUpdate` | Es atómica: venta, pagos, stock, cuenta corriente, auditoría e idempotencia se graban todos o ninguno |
 | Lectura | `SpreadsheetApp` | No consume el cupo por minuto de la API |
 | Entrada | Una única función `api()` | Un solo lugar valida identidad, empresa y permiso. Las funciones terminadas en `_` no son accesibles desde el navegador |
+| Estructura de las planillas | Se completa sola en la primera solicitud después de publicar código nuevo | Un código nuevo sobre una planilla anterior dejaba la aplicación inutilizable |
 | Librerías | Solo ZXing 0.21.3 para leer códigos donde el navegador no trae lector (iPhone, Windows). Se baja recién al usarla y se verifica su huella | Los gráficos y los códigos de barras se dibujan con código propio |
 
 ## Límites de Google
@@ -77,7 +78,7 @@ Para soporte completo: publicar `src/web` en un hosting estático (por ejemplo F
 - **Margen:** se informa solo sobre lo vendido con costo cargado, indicando cuánto quedó afuera. No se muestra ganancia neta.
 - **Códigos de barras:** uno a muchos por producto. Cada lectura suma cantidad × equivalencia de la presentación. Los internos son EAN-13 con prefijo 20, reservado para uso propio.
 - **Unidad o kg:** se elige al cargar. El precio, las promociones y el stock se calculan siempre en la unidad base; el peso por pieza sale de la ficha o se indica en el momento.
-- **Ingresos:** el stock sube solo por lo recibido. Flete y combustible se reparten entre los productos por valor o por cantidad (Configuración), con suma exacta al centavo. Costo final = (importe − descuento + adicional) ÷ cantidad en unidad base. El costo del producto pasa a ser el último, el promedio ponderado o no cambia (Configuración).
+- **Ingresos:** el stock sube solo por lo recibido. Flete y combustible se pagan y quedan registrados en el ingreso, pero no forman parte del costo de ningún producto: los cubre el margen. Costo final = (importe − descuento) ÷ cantidad en unidad base. El costo del producto pasa a ser el último, el promedio ponderado o no cambia (Configuración).
 - **Anular un ingreso:** revierte stock, lotes, pagos y deuda. No vuelve atrás el costo del producto. Cerrar con faltantes no ajusta dinero.
 - **Vencimientos:** solo en los productos que lo activan. Sale primero lo que vence antes; si los lotes no alcanzan, el resto sale sin lote y no se frena la venta.
 - **Saldo insuficiente:** un egreso que deja un medio en negativo muestra disponible contra egreso y exige confirmar; queda en auditoría. Sin el permiso, se rechaza. Anular una venta no controla saldo.

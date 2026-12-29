@@ -134,13 +134,13 @@ Cuenta de cada proveedor; positivo aumenta lo que se le debe.
 
 Cabecera de compra. `recepcion`: PENDIENTE, PARCIAL, COMPLETA o CERRADA (con faltantes).
 
-`ingresoId` · `numero` · `fecha` · `fechaHora` · `usuarioId` · `usuarioNombre` · `proveedorId` · `proveedorNombre` · `comprobante` · `subtotal` · `descuento` · `adicionales` · `adicionalesDetalle` · `distribucion` · `total` · `pagado` · `pendiente` · `recepcion` · `observaciones` · `estado` · `anuladaEn` · `anuladaPor` · `anulacionMotivo` · `opId`
+`ingresoId` · `numero` · `fecha` · `fechaHora` · `usuarioId` · `usuarioNombre` · `proveedorId` · `proveedorNombre` · `comprobante` · `subtotal` · `descuento` · `adicionales` · `adicionalesDetalle` · `total` · `pagado` · `pendiente` · `recepcion` · `observaciones` · `estado` · `anuladaEn` · `anuladaPor` · `anulacionMotivo` · `opId`
 
 ### IngresosDetalle
 
-Líneas. `costoFinalBase` = (importe − descuento + adicional) ÷ cantidad en unidad base.
+Líneas. `costoFinalBase` = (importe − descuento) ÷ cantidad en unidad base.
 
-`detalleId` · `ingresoId` · `linea` · `productoId` · `productoNombre` · `presentacionId` · `presentacionNombre` · `factor` · `cantidad` · `cantidadBase` · `recibidaBase` · `canceladaBase` · `costoUnitario` · `importe` · `descuento` · `adicional` · `costoFinalBase`
+`detalleId` · `ingresoId` · `linea` · `productoId` · `productoNombre` · `presentacionId` · `presentacionNombre` · `factor` · `cantidad` · `cantidadBase` · `recibidaBase` · `canceladaBase` · `costoUnitario` · `importe` · `descuento` · `costoFinalBase`
 
 ### Recepciones
 

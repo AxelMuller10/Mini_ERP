@@ -22,7 +22,7 @@ const PROPOSITO = {
   CodigosBarras: 'Uno a muchos por producto. Cada lectura suma `cantidad` × factor de la presentación. `origen`: FABRICANTE o INTERNO.',
   Lotes: 'Solo de productos con control de vencimiento. `saldo` en unidad base.', MovLotes: 'Entradas y salidas de cada lote, con signo.',
   Proveedores: 'Proveedores registrados.', MovProveedores: 'Cuenta de cada proveedor; positivo aumenta lo que se le debe.',
-  Ingresos: 'Cabecera de compra. `recepcion`: PENDIENTE, PARCIAL, COMPLETA o CERRADA (con faltantes).', IngresosDetalle: 'Líneas. `costoFinalBase` = (importe − descuento + adicional) ÷ cantidad en unidad base.',
+  Ingresos: 'Cabecera de compra. `recepcion`: PENDIENTE, PARCIAL, COMPLETA o CERRADA (con faltantes).', IngresosDetalle: 'Líneas. `costoFinalBase` = (importe − descuento) ÷ cantidad en unidad base.',
   Recepciones: 'Cada llegada de mercadería, con su lote.', Respaldos: 'Copias hechas, con su verificación.'
 };
 const seccion = (titulo, tablas) => '## ' + titulo + '\n\n' + Object.entries(tablas).map(([t, cols]) => {

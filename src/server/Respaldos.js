@@ -16,6 +16,7 @@ function accionesRespaldos_() {
  */
 function respaldar() {
   const inicio = Date.now();
+  actualizarCentral_();
   const dias = Number(props_().getProperty('RESPALDO_DIAS')) || 7;
   const limite = new Date(inicio - dias * 86400000 + 3600000).toISOString();
   const db = dbCentral_();
