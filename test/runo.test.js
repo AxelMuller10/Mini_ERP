@@ -101,11 +101,16 @@ test('11. ingreso completo: normaliza unidades, suma stock, descuenta caja y act
   assert.equal(e.prod(e.queso).costo, 4000);
   assert.equal(e.g.tabla(e.ssA, 'Ingresos')[0].adicionales, 5200);
   assert.equal(e.g.tabla(e.ssA, 'Ingresos').length, 1);
-  assert.equal(e.admin.ok('inicio.resumen').gastosMes, 0, 'la compra no es gasto operativo');
+  assert.equal(e.admin.ok('inicio.resumen').gastosMes, 5200, 'solo el flete es gasto operativo; la mercadería no');
+  assert.equal(e.g.tabla(e.ssA, 'MovDinero').filter((m) => m.refTipo === 'GASTO').length, 0, 'el flete no sale dos veces de la caja');
+  const flete = e.admin.ok('gastos.listar').filas[0];
+  assert.deepEqual([flete.concepto, flete.categoria, flete.importe, flete.fecha], ['Flete · Ingreso 1', 'Fletes y gastos de compra', 5200, e.g.tabla(e.ssA, 'Ingresos')[0].fecha]);
+  assert.match(e.admin.falla('gastos.anular', { id: flete.gastoId, motivo: 'x' }).mensaje, /junto con el ingreso/);
   assert.equal(e.oper.falla('ingresos.confirmar', d).codigo, 'SIN_PERMISO');
   e.admin.ok('ingresos.anular', { id: r.ingresoId, motivo: 'Error' });
   assert.equal(e.prod(e.cola).stock, 0);
   assert.equal(e.saldo(), 100000);
+  assert.equal(e.admin.ok('inicio.resumen').gastosMes, 0, 'el flete se anula con el ingreso');
   assert.equal(e.admin.falla('ingresos.anular', { id: r.ingresoId, motivo: 'Error' }).codigo, 'YA_ANULADO');
   assert.deepEqual(e.admin.ok('stock.verificar').diferencias, []);
 });

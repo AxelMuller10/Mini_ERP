@@ -20,6 +20,7 @@ const PERMISOS = {
   'ventas.crear': 'Registrar ventas',
   'ventas.descuentoExtra': 'Superar el descuento máximo',
   'ventas.anular': 'Anular ventas',
+  'ventas.importar': 'Importar ventas de otros sistemas (CSV)',
   'cobros.crear': 'Registrar cobros',
   'cobros.anular': 'Anular cobros',
   'ingresos.ver': 'Ver ingresos de mercadería, proveedores y sus costos',

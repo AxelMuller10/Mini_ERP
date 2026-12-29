@@ -2,7 +2,7 @@
 /* Arranque, ingreso y navegación. */
 const VISTAS = {
   inicio: { t: 'Inicio', fn: vistaInicio },
-  ventas: { t: 'Ventas', alguno: ['ventas.ver', 'ventas.crear'], fn: vistaVentas },
+  ventas: { t: 'Ventas', alguno: ['ventas.ver', 'ventas.crear', 'ventas.importar'], fn: vistaVentas },
   ingresos: { t: 'Ingresos', permiso: ['ingresos.ver'], fn: vistaIngresos },
   inventarios: { t: 'Inventarios', permiso: ['productos.ver'], fn: vistaInventarios },
   productos: { t: 'Productos', permiso: ['productos.ver'], fn: vistaProductos },
@@ -19,6 +19,7 @@ const VISTAS = {
   promociones: { oculta: true, padre: 'productos', permiso: ['promociones.editar', 'productos.ver'], fn: vistaPromociones },
   importar: { oculta: true, padre: 'productos', permiso: ['productos.editar'], fn: vistaImportar },
   etiquetas: { oculta: true, padre: 'productos', permiso: ['productos.ver', 'codigos.vincular'], fn: vistaEtiquetas },
+  importarVentas: { oculta: true, padre: 'ventas', permiso: ['ventas.importar'], fn: vistaImportarVentas },
   arqueos: { oculta: true, padre: 'caja', permiso: ['caja.ver'], fn: vistaArqueos },
   alertas: { oculta: true, padre: 'inventarios', permiso: ['productos.ver'], fn: vistaAlertas },
   lotes: { oculta: true, padre: 'inventarios', permiso: ['productos.ver'], fn: vistaLotes },

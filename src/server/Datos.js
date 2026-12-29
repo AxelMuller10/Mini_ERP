@@ -87,6 +87,22 @@ class Tx {
     this.altas = [];
     this.cambios = new Map();
     this.auditorias = 0;
+    this.directos = [];
+  }
+
+  /** Migraciones: valores por defecto en celdas vacías, columna por columna, sin reescribir el resto de la fila. */
+  completarVacias(tabla, valores) {
+    const cab = this.db.cabecera(tabla);
+    Object.keys(valores).forEach((columna) => {
+      let tramo = null;
+      this.db.filas(tabla).filter((f) => f._fila && f[columna] === null).forEach((f) => {
+        f[columna] = valores[columna];
+        const celda = { values: [celdaApi_(valores[columna])] };
+        if (tramo && tramo.start.rowIndex + tramo.rows.length === f._fila - 1) { tramo.rows.push(celda); return; }
+        tramo = { start: { sheetId: this.db.hoja(tabla).getSheetId(), rowIndex: f._fila - 1, columnIndex: cab.indexOf(columna) }, rows: [celda], fields: 'userEnteredValue' };
+        this.directos.push({ updateCells: tramo });
+      });
+    });
   }
 
   insertar(tabla, obj) {
@@ -135,7 +151,7 @@ class Tx {
   }
 
   pedidos() {
-    const pedidos = [];
+    const pedidos = this.directos.slice();
     this.cambios.forEach(({ tabla, fila }) => {
       pedidos.push({
         updateCells: {

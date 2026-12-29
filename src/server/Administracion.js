@@ -53,7 +53,10 @@ function crearEmpresa_(ctx, datos) {
   return completarEmpresa_(ctx, empresaId);
 }
 
-/** Idempotente: crea la planilla si falta, hojas, columnas y parámetros ausentes; nunca pisa datos. */
+/**
+ * Idempotente: crea la planilla si falta, hojas, columnas y parámetros ausentes; nunca pisa ni borra datos.
+ * Si la planilla ya existía y le falta algo, primero la respalda en Drive. Sin respaldo verificado no se toca.
+ */
 function completarEmpresa_(ctx, empresaId, soloSiFalta) {
   return conBloqueo_(() => {
     if (soloSiFalta && estructuraAlDia_(empresaId)) return null; // otra ejecución la completó mientras se esperaba
@@ -62,7 +65,8 @@ function completarEmpresa_(ctx, empresaId, soloSiFalta) {
     if (!e) throw new ErrorApp('NO_ENCONTRADO', 'La empresa no existe.');
     const cambios = [];
     let ss;
-    if (e.spreadsheetId) {
+    const nueva = !e.spreadsheetId;
+    if (!nueva) {
       ss = SpreadsheetApp.openById(e.spreadsheetId);
     } else {
       ss = SpreadsheetApp.create('RUNO · ' + e.nombre);
@@ -72,7 +76,8 @@ function completarEmpresa_(ctx, empresaId, soloSiFalta) {
       tx.confirmar({});
       cambios.push('planilla');
     }
-    cambios.push.apply(cambios, asegurarEsquema_(ss, TABLAS_EMPRESA));
+    if (!nueva && e.estado !== 'CREANDO' && migracionPendiente_(ss)) cambios.push('respaldo previo: ' + respaldarAntesDeMigrar_(ctx, empresaId));
+    cambios.push.apply(cambios, asegurarEsquema_(ss, TABLAS_EMPRESA, nueva));
     SpreadsheetApp.flush();
 
     const dbe = new Db(ss.getId(), TABLAS_EMPRESA);
@@ -87,6 +92,11 @@ function completarEmpresa_(ctx, empresaId, soloSiFalta) {
     else if (v.valor !== VERSION_ESQUEMA) txe.actualizar('Esquema', 'version', { valor: VERSION_ESQUEMA, modificadoEn: ctx.ahora });
     if (sembradas.length) cambios.push('parámetros: ' + sembradas.join(', '));
     if (versionPrevia < 3) cambios.push.apply(cambios, migrarA3_(ctx, txe));
+    if (versionPrevia < 4) cambios.push.apply(cambios, migrarEsquemaVentasFiscal_(ctx, txe));
+    if (!dbe.porId('Config_Fiscal_Futura', empresaId)) {
+      txe.insertar('Config_Fiscal_Futura', { empresa_id: empresaId, modo_actual: 'SOLO_INTERNO', actualizado_en: ctx.ahora });
+      cambios.push('configuración fiscal: solo interno');
+    }
     if (cambios.length || !v || v.valor !== VERSION_ESQUEMA) {
       txe.auditar('ESTRUCTURA_COMPLETADA', 'Empresa', empresaId, null, cambios);
       txe.confirmar({});
@@ -103,6 +113,44 @@ function completarEmpresa_(ctx, empresaId, soloSiFalta) {
     CacheService.getScriptCache().remove('directorio');
     return { empresaId, cambios, problemas };
   });
+}
+
+function migracionPendiente_(ss) {
+  if (faltantesEsquema_(ss, TABLAS_EMPRESA).length) return true;
+  const v = new Db(ss.getId(), TABLAS_EMPRESA).porId('Esquema', 'version');
+  return !!v && v.valor < VERSION_ESQUEMA;
+}
+
+/** Tras una falla espera unos minutos antes de reintentar, para no llenar Drive de copias con cada solicitud. */
+function respaldarAntesDeMigrar_(ctx, empresaId) {
+  const cache = CacheService.getScriptCache();
+  const clave = 'RESPALDO_FALLO_' + empresaId;
+  const mensaje = 'La actualización quedó en espera: no se pudo hacer el respaldo previo de la planilla, y sin respaldo no se modifica nada. Los datos están intactos. Revisá el espacio en Google Drive; se reintenta en unos minutos.';
+  if (cache.get(clave)) throw new ErrorApp('RESPALDO_FALLIDO', mensaje);
+  try { return copiarPlanilla_(ctx, empresaId, 'RUNO antes de la ' + VERSION_APP).nombre; } catch (err) {
+    console.error('Respaldo previo a la migración: ' + err);
+    cache.put(clave, '1', 300);
+    throw new ErrorApp('RESPALDO_FALLIDO', mensaje);
+  }
+}
+
+/**
+ * Datos de la 2.1.0: valores por defecto en las ventas anteriores y categoría para los fletes. Escribe solo celdas vacías de las
+ * columnas nuevas; importes, estados y fechas quedan como estaban. Repetirla no cambia nada.
+ */
+function migrarEsquemaVentasFiscal_(ctx, tx) {
+  const hechos = [];
+  const ventas = tx.db.filas('Ventas').filter((v) => v.origen === null || v.estado_fiscal === null || v.reintentos_fiscales === null).length;
+  tx.completarVacias('Ventas', { origen: 'RUNO', estado_fiscal: 'NO_FISCAL', reintentos_fiscales: 0 });
+  if (ventas) hechos.push('ventas anteriores marcadas RUNO y NO_FISCAL: ' + ventas);
+  const fila = tx.db.porId('Config', 'categoriasGasto');
+  const lista = JSON.parse(fila.valor);
+  if (!lista.some((c) => c.id === CATEGORIA_FLETES.id)) {
+    const valor = JSON.stringify(lista.concat(Object.assign({ activo: true }, CATEGORIA_FLETES)));
+    tx.actualizar('Config', 'categoriasGasto', { valor, modificadoEn: ctx.ahora, modificadoPor: ctx.usuario.usuarioId });
+    hechos.push('categoría ' + CATEGORIA_FLETES.nombre);
+  }
+  return hechos;
 }
 
 /** Datos de la 0.3.0: código de barras único por producto y colores provisorios. No pisa lo que el comercio haya personalizado. */

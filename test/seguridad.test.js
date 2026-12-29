@@ -41,7 +41,9 @@ test('instalación y creación de empresa idempotentes, y recuperables si fallan
   const ss = g.planillas.get(g.tabla(g.central().id, 'Empresas')[0].spreadsheetId);
   const hoja = ss.getSheetByName('Productos');
   hoja.datos[0].pop();
-  assert.deepEqual(plat.ok('plataforma.repararEmpresa', { empresaId: r.empresaId }).cambios, ['Productos: revisar']);
+  const c2 = plat.ok('plataforma.repararEmpresa', { empresaId: r.empresaId }).cambios;
+  assert.match(c2[0], /^respaldo previo/);
+  assert.deepEqual(c2.slice(1), ['Productos: revisar']);
 });
 
 test('20. aislamiento: un usuario no llega a otra empresa por ninguna acción', () => {

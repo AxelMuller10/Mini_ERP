@@ -36,43 +36,46 @@ function respaldar() {
 function huellaPlanilla_(ss, tablas) {
   const r = {};
   Object.keys(tablas).forEach((t) => {
-    const v = ss.getSheetByName(t).getDataRange().getValues();
+    const hoja = ss.getSheetByName(t);
+    if (!hoja) return; // planilla de una versión anterior, todavía sin esa hoja
+    const v = hoja.getDataRange().getValues();
     r[t] = { filas: v.length - 1, huella: sha256_(JSON.stringify(v)) };
   });
   return r;
 }
 
-function copiar_(ctx, empresaId) {
-  return conBloqueo_(() => {
-    const db = dbCentral_();
-    const e = empresaId ? db.porId('Empresas', empresaId) : null;
-    if (empresaId && (!e || !e.spreadsheetId)) throw new ErrorApp('NO_ENCONTRADO', 'La empresa no existe.');
-    const tablas = e ? TABLAS_EMPRESA : TABLAS_CENTRAL;
-    const origen = SpreadsheetApp.openById(e ? e.spreadsheetId : db.spreadsheetId);
-    const nombre = 'RUNO respaldo · ' + (e ? e.nombre : 'Registro central') + ' · ' + ctx.ahora.slice(0, 16).replace('T', ' ') + ' UTC';
-    let copiaId = null, detalle = null, filas = 0;
-    try {
-      const antes = huellaPlanilla_(origen, tablas);
-      const copia = origen.copy(nombre);
-      copiaId = copia.getId();
-      const despues = huellaPlanilla_(copia, tablas);
-      const distintas = Object.keys(antes).filter((t) => antes[t].huella !== despues[t].huella);
-      if (distintas.length) detalle = 'La copia difiere en ' + distintas.join(', ');
-      filas = Object.keys(antes).reduce((a, t) => a + antes[t].filas, 0);
-    } catch (err) {
-      detalle = err instanceof ErrorApp ? err.message : 'No se pudo copiar la planilla.';
-      console.error('Respaldo: ' + err);
-    }
-    const resultado = detalle ? 'ERROR' : 'OK';
-    const tx = txSistema_(ctx, db, 'plataforma.respaldar');
-    tx.meta.empresaId = empresaId;
-    const respaldoId = nuevoId_('res');
-    tx.insertar('Respaldos', { respaldoId, empresaId, nombre, spreadsheetId: copiaId, fechaHora: ctx.ahora, resultado, detalle, filas });
-    tx.auditar('RESPALDO_' + resultado, 'Respaldo', respaldoId, null, { nombre, filas, detalle });
-    tx.confirmar({});
-    if (detalle) throw new ErrorApp('RESPALDO_FALLIDO', detalle);
-    return { respaldoId, nombre, filas };
-  });
+function copiar_(ctx, empresaId) { return conBloqueo_(() => copiarPlanilla_(ctx, empresaId, 'RUNO respaldo')); }
+
+/** Quien llama ya tiene el bloqueo tomado. Deja constancia en Respaldos aunque falle. */
+function copiarPlanilla_(ctx, empresaId, titulo) {
+  const db = dbCentral_();
+  const e = empresaId ? db.porId('Empresas', empresaId) : null;
+  if (empresaId && (!e || !e.spreadsheetId)) throw new ErrorApp('NO_ENCONTRADO', 'La empresa no existe.');
+  const tablas = e ? TABLAS_EMPRESA : TABLAS_CENTRAL;
+  const origen = SpreadsheetApp.openById(e ? e.spreadsheetId : db.spreadsheetId);
+  const nombre = titulo + ' · ' + (e ? e.nombre : 'Registro central') + ' · ' + ctx.ahora.slice(0, 16).replace('T', ' ') + ' UTC';
+  let copiaId = null, detalle = null, filas = 0;
+  try {
+    const antes = huellaPlanilla_(origen, tablas);
+    const copia = origen.copy(nombre);
+    copiaId = copia.getId();
+    const despues = huellaPlanilla_(copia, tablas);
+    const distintas = Object.keys(antes).filter((t) => !despues[t] || antes[t].huella !== despues[t].huella);
+    if (distintas.length) detalle = 'La copia difiere en ' + distintas.join(', ');
+    filas = Object.keys(antes).reduce((a, t) => a + antes[t].filas, 0);
+  } catch (err) {
+    detalle = err instanceof ErrorApp ? err.message : 'No se pudo copiar la planilla.';
+    console.error('Respaldo: ' + err);
+  }
+  const resultado = detalle ? 'ERROR' : 'OK';
+  const tx = txSistema_(ctx, db, 'plataforma.respaldar');
+  tx.meta.empresaId = empresaId;
+  const respaldoId = nuevoId_('res');
+  tx.insertar('Respaldos', { respaldoId, empresaId, nombre, spreadsheetId: copiaId, fechaHora: ctx.ahora, resultado, detalle, filas });
+  tx.auditar('RESPALDO_' + resultado, 'Respaldo', respaldoId, null, { nombre, filas, detalle });
+  tx.confirmar({});
+  if (detalle) throw new ErrorApp('RESPALDO_FALLIDO', detalle);
+  return { respaldoId, nombre, filas };
 }
 
 function listarRespaldos_() {
@@ -102,6 +105,7 @@ function restaurar_(ctx, datos) {
   dbCopia.filas('MovStock').forEach((m) => { suma[m.productoId] = redondear_((suma[m.productoId] || 0) + m.cantidadBase, 3); });
   const descuadres = dbCopia.filas('Stock').filter((s) => s.cantidad !== (suma[s.productoId] || 0)).length;
   const antes = e.spreadsheetId;
+  revisarEstructura_(e.empresaId); // el respaldo puede ser de una versión anterior: se migra en la próxima solicitud
   ctx.tx.meta.empresaId = e.empresaId;
   ctx.tx.actualizar('Empresas', e.empresaId, { spreadsheetId: copia.getId(), modificadoEn: ctx.ahora });
   ctx.tx.auditar('EMPRESA_RESTAURADA', 'Empresa', e.empresaId, { spreadsheetId: antes }, { spreadsheetId: copia.getId(), respaldo: r.nombre });

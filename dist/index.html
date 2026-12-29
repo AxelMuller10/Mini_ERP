@@ -846,7 +846,7 @@ function selectorPagos(alCambiar) {
 async function vistaVentas(main) {
   const carga = h('div', {});
   const l = puede('ventas.ver') ? historialVentas() : null;
-  main.replaceChildren(encabezado('Ventas'), carga, l ? [h('h2', { class: 'separador' }, 'Ventas registradas'), l.el].reduce((a, n) => { a.append(n); return a; }, h('div', {})) : '');
+  main.replaceChildren(encabezado('Ventas', puede('ventas.importar') && botonera('Importar CSV', () => ir('importarVentas'))), carga, l ? [h('h2', { class: 'separador' }, 'Ventas registradas'), l.el].reduce((a, n) => { a.append(n); return a; }, h('div', {})) : '');
   if (puede('ventas.crear') && puede('productos.ver')) {
     carga.replaceChildren(h('p', { class: 'cargando' }, 'Preparando la carga…'));
     try { await cargarVenta(carga); } catch (e) { if (!(e instanceof ErrorServidor)) throw e; carga.replaceChildren(errorCarga(e, () => ir('ventas'))); }
@@ -1079,11 +1079,12 @@ async function cargarVenta(main) {
 }
 
 function historialVentas() {
-  const l = listado('ventas.listar', [...FILTRO_FECHAS, { k: 'q', t: 'Número o cliente' },
-    { k: 'estado', t: 'Estado', tipo: 'select', vacio: 'Todas', opciones: [{ id: 'CONFIRMADA', nombre: 'Confirmadas' }, { id: 'ANULADA', nombre: 'Anuladas' }] }], (r) => [
+  const l = listado('ventas.listar', [...FILTRO_FECHAS, { k: 'q', t: 'Número, comprobante o cliente' },
+    { k: 'estado', t: 'Estado', tipo: 'select', vacio: 'Todas', opciones: [{ id: 'CONFIRMADA', nombre: 'Confirmadas' }, { id: 'ANULADA', nombre: 'Anuladas' }] },
+    { k: 'origen', t: 'Origen', tipo: 'select', vacio: 'Todos', opciones: [{ id: 'RUNO', nombre: 'Hechas en RUNO' }, { id: 'EXTERNO_CSV', nombre: 'Importadas' }] }], (r) => [
     r.total ? h('p', { class: 'tenue' }, 'Ventas vigentes: ' + r.totales.ventas + ' por ' + dinero(r.totales.total) + '. Vendido a cuenta: ' + dinero(r.totales.pendiente) + '.') : null,
     tabla([
-      { t: 'Venta', v: (v) => ['N.º ' + v.numero + ' ', v.estado === 'ANULADA' ? h('span', { class: 'marca mal' }, 'Anulada') : ''] }, { t: 'Fecha', v: (v) => fecha(v.fecha) + ' ' + hora(v.fechaHora) },
+      { t: 'Venta', v: (v) => ['N.º ' + v.numero + ' ', v.estado === 'ANULADA' ? h('span', { class: 'marca mal' }, 'Anulada') : '', v.origen === 'EXTERNO_CSV' ? h('span', { class: 'marca' }, 'Importada') : '', v.comprobante_externo ? h('div', { class: 'chico tenue' }, v.comprobante_externo) : ''] }, { t: 'Fecha', v: (v) => fecha(v.fecha) + (v.origen === 'EXTERNO_CSV' ? '' : ' ' + hora(v.fechaHora)) },
       { t: 'Cliente', v: (v) => v.clienteNombre }, { t: 'Vendedor', v: (v) => v.usuarioNombre }, { t: 'A cuenta', der: true, v: (v) => (v.pendiente ? dinero(v.pendiente) : '') }, { t: 'Total', der: true, v: (v) => dinero(v.total) }
     ], r.filas, { clic: (v) => mostrarVenta(v.ventaId, () => l.cargar(r.pagina)), clase: (v) => (v.estado === 'ANULADA' ? 'tachado' : ''), vacio: 'No hay ventas con esos filtros.' })], 'Ventas');
   return l;
@@ -1093,23 +1094,259 @@ async function mostrarVenta(ventaId, luego = () => {}) {
   let r;
   try { r = await llamar('ventas.detalle', { ventaId }); } catch (e) { return avisar(e.message, true); }
   const v = r.venta;
+  const externa = v.origen === 'EXTERNO_CSV';
   const armar = () => h('div', { class: 'comprobante' },
     E.config.marca.logo ? h('img', { src: E.config.marca.logo, alt: '' }) : null,
     h('h2', {}, E.config.empresa.nombreComercial), h('p', { class: 'chico tenue' }, [E.config.empresa.direccion, E.config.empresa.telefono, E.config.empresa.email].filter(Boolean).join(' · ')),
     h('div', { class: 'leyenda' }, v.estado === 'ANULADA' ? 'VENTA ANULADA' : 'COMPROBANTE INTERNO · NO VÁLIDO COMO FACTURA'),
-    h('p', {}, h('b', {}, 'Venta N.º ' + v.numero), ' · ' + fecha(v.fecha) + ' ' + hora(v.fechaHora) + ' · ' + v.canal, h('br'), 'Cliente: ' + v.clienteNombre, h('br'),
-      v.entrega === 'REPARTO' ? 'Reparto a: ' + v.direccionEntrega : 'Retira el cliente', h('br'), 'Atendió: ' + v.usuarioNombre),
+    h('p', {}, h('b', {}, 'Venta N.º ' + v.numero), ' · ' + fecha(v.fecha) + (externa ? '' : ' ' + hora(v.fechaHora)) + ' · ' + v.canal, h('br'),
+      externa ? ['Importada de ' + v.sistema_origen + (v.comprobante_externo ? ', comprobante ' + v.comprobante_externo : ''), v.cae_o_comprobante_fiscal ? ', CAE ' + v.cae_o_comprobante_fiscal + ' informado por ese sistema' : '', h('br')] : null, 'Cliente: ' + v.clienteNombre, h('br'),
+      v.entrega === 'REPARTO' ? 'Reparto a: ' + v.direccionEntrega : 'Retira el cliente', h('br'), (externa ? 'Importó: ' : 'Atendió: ') + v.usuarioNombre),
     tabla([{ t: 'Producto', v: (d) => [d.productoNombre, d.descuentoNombre ? h('span', { class: 'chico tenue' }, ' (' + d.descuentoNombre + ')') : ''] }, { t: 'Cantidad', der: true, v: (d) => numero(d.cantidad) + ' ' + d.presentacionNombre + (d.presentacionId === 'alt' ? ' (' + numero(d.cantidadBase) + (d.presentacionNombre === 'Unidad' ? ' kg)' : ' u.)') : '') }, { t: 'Precio', der: true, v: (d) => dinero(d.precioBase) },
       v.descuentoLineas ? { t: 'Descuento', der: true, v: (d) => (d.descuentoLinea ? '− ' + dinero(d.descuentoLinea) : '') } : null,
       { t: 'Importe', der: true, v: (d) => dinero((cent(d.neto) + cent(d.descuentoGlobal)) / 100) }], r.lineas),
     h('div', { class: 'totales' }, v.descuentoGlobal ? h('div', {}, h('span', {}, 'Descuento global ' + numero(v.descuentoGlobalPorc) + ' %'), h('span', {}, '− ' + dinero(v.descuentoGlobal))) : null,
       h('div', { class: 'total' }, h('span', {}, 'Total'), h('span', {}, dinero(v.total))),
       r.pagos.map((p) => h('div', {}, h('span', {}, p.medio), h('span', {}, dinero(p.importe)))), v.pendiente ? h('div', {}, h('b', {}, 'A cuenta corriente'), h('b', {}, dinero(v.pendiente))) : null),
+    v.solo_registro ? h('p', { class: 'tenue' }, 'Solo registrada: no movió stock, caja ni cuentas corrientes.') : null,
     v.observaciones ? h('p', {}, 'Observaciones: ' + v.observaciones) : null,
     v.estado === 'ANULADA' ? h('p', { class: 'mal' }, 'Anulada por ' + v.anuladaPorNombre + '. Motivo: ' + v.anulacionMotivo) : null, pieRuno());
   const d = dialogo('Venta N.º ' + v.numero, armar(), [
     v.estado === 'CONFIRMADA' && puede('ventas.anular') ? h('button', { class: 'boton peligro', type: 'button', onclick: () => { d.close(); pedirAnulacion('la venta N.º ' + v.numero, 'ventas.anular', v.ventaId, luego); } }, 'Anular venta') : null,
     h('button', { class: 'boton principal', type: 'button', onclick: () => imprimir(armar()) }, 'Imprimir')].filter(Boolean));
+}
+</script>
+  <script>
+/* Ventas de otros sistemas: archivo, columnas, revisión, importación e historial. El servidor lee y valida todo; acá solo se elige. */
+
+/** UTF-8, UTF-16 (texto Unicode de Excel) o Latin-1/Windows-1252. */
+async function leerTextoArchivo(archivo) {
+  const b = new Uint8Array(await archivo.arrayBuffer());
+  if (b[0] === 0xff && b[1] === 0xfe) return new TextDecoder('utf-16le').decode(b);
+  if (b[0] === 0xfe && b[1] === 0xff) return new TextDecoder('utf-16be').decode(b);
+  if (b[0] === 0x50 && b[1] === 0x4b) throw new ErrorCampo('Es un archivo de Excel. Abrilo y usá Guardar como, CSV; o copiá las celdas y pegalas acá.');
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(b); } catch (e) { return new TextDecoder('windows-1252').decode(b); }
+}
+
+const CSV_EJEMPLO = 'Fecha;Tipo;Punto de venta;Número;Código;Descripción;Cantidad;Unidad;Precio unitario;Descuento;Medio de pago;Cliente\r\n05/12/2026;Factura B;0001;00000001;COD-1;Producto de ejemplo;2;unidad;1.500,50;0;Efectivo;\r\n05/12/2026;Factura B;0001;00000001;COD-2;Otro producto del mismo comprobante;1,5;kg;6.000,00;500,00;Efectivo;\r\n06/12/2026;Factura B;0001;00000002;COD-1;Producto de ejemplo;1;unidad;1.500,50;;Cuenta corriente;Cliente de ejemplo\r\n';
+const ESTADOS_IMP = { NUEVA: ['Lista', 'bien'], DUPLICADA: ['Omitir (ya importada)', ''], PENDIENTE: ['Falta definir', 'ojo'], ERROR: ['Con error', 'mal'] };
+const ESTADOS_LOTE = { PREVISUALIZADA: ['Solo revisada', ''], APLICADA: ['Importada', 'bien'], PARCIAL: ['Importada en parte', 'ojo'], ANULADA: ['Anulada', 'mal'] };
+const diaDe = (iso) => fecha(new Intl.DateTimeFormat('en-CA', { timeZone: E.config.regional.zonaHoraria }).format(new Date(iso)));
+const marcaDe = (x) => h('span', { class: 'marca ' + x[1] }, x[0]);
+
+function bajarTexto(texto, nombre) {
+  const url = URL.createObjectURL(new Blob(['\uFEFF' + texto], { type: 'text/csv;charset=utf-8' }));
+  const a = h('a', { href: url, download: nombre, target: '_self' });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
+async function vistaImportarVentas(main) {
+  const previas = await llamar('importacion.lotes');
+  const area = h('textarea', { style: 'min-height:120px', 'aria-label': 'Contenido del CSV', placeholder: 'Fecha;Comprobante;Código;Cantidad;Precio…' });
+  const archivo = h('input', { type: 'file', accept: '.csv,.txt,.tsv', 'aria-label': 'Archivo CSV' });
+  const sistema = h('input', { list: 'sistemas-imp', 'aria-label': 'Sistema de origen', autocomplete: 'off', placeholder: 'Ej.: el nombre de tu facturador', value: previas.sistemas.length === 1 ? previas.sistemas[0] : '' });
+  const pasoColumnas = h('div', {}), pasoRevision = h('div', {});
+  let nombre = null, texto = '', guardado = '', vez = 0;
+  // Lo que se importa es exactamente lo revisado: cualquier cambio obliga a revisar de nuevo.
+  pasoColumnas.addEventListener('change', () => { vez++; pasoRevision.replaceChildren(); });
+  archivo.addEventListener('change', async () => {
+    if (!archivo.files[0]) return;
+    try { area.value = await leerTextoArchivo(archivo.files[0]); nombre = archivo.files[0].name; pasoColumnas.replaceChildren(); pasoRevision.replaceChildren(); } catch (e) { archivo.value = ''; avisar(e.message, true); }
+  });
+  area.addEventListener('input', () => { nombre = null; pasoColumnas.replaceChildren(); pasoRevision.replaceChildren(); });
+  sistema.addEventListener('input', () => { pasoColumnas.replaceChildren(); pasoRevision.replaceChildren(); });
+  const seguir = botonera('Continuar', null, 'principal');
+  seguir.onclick = () => ocupar(seguir, async () => {
+    if (!sistema.value.trim()) { sistema.focus(); throw new ErrorCampo('Escribí de qué sistema viene el archivo. Se usa para reconocer lo ya importado.'); }
+    if (!area.value.trim()) throw new ErrorCampo('Elegí un archivo o pegá su contenido.');
+    texto = area.value;
+    columnas(await llamar('importacion.leer', { texto, sistema: sistema.value.trim() }));
+  });
+
+  function columnas(r) {
+    const m = r.mapeo;
+    guardado = r.deGuardada ? JSON.stringify(m) : '';
+    pasoRevision.replaceChildren();
+    const controles = {};
+    const ejemplo = (c) => { const i = r.columnas.indexOf(c); const v = i < 0 ? '' : (r.muestra.map((f) => f[i]).find(Boolean) || 'sin datos'); return v ? 'Ej.: ' + v : ''; };
+    const campos = h('div', { class: 'grilla' }, r.campos.map((c) => {
+      const s = h('select', {}, h('option', { value: '' }, c.obligatorio ? 'Elegir…' : 'No está en el archivo'), r.columnas.map((x) => h('option', { value: x }, x)));
+      s.value = m.columnas[c.k] || '';
+      const nota = h('small', {}, ejemplo(s.value));
+      s.addEventListener('change', () => { nota.textContent = ejemplo(s.value); });
+      controles[c.k] = s;
+      return h('label', { class: 'campo' }, h('span', {}, c.t + (c.obligatorio ? ' *' : '')), s, nota);
+    }));
+    const medios = [...activos('mediosPago').map((x) => ({ id: x.id, nombre: x.nombre })), { id: 'CUENTA_CORRIENTE', nombre: 'Cuenta corriente' }];
+    const f = formulario([
+      { k: 'decimal', t: 'Decimales', tipo: 'select', opciones: [{ id: ',', nombre: 'Con coma: 1.234,56' }, { id: '.', nombre: 'Con punto: 1,234.56' }] },
+      { k: 'ordenFecha', t: 'Fechas', tipo: 'select', opciones: [{ id: 'DMA', nombre: 'Día/mes/año' }, { id: 'MDA', nombre: 'Mes/día/año' }] },
+      { k: 'descuentoTipo', t: 'El descuento es', tipo: 'select', opciones: [{ id: 'IMPORTE', nombre: 'Un importe por renglón' }, { id: 'PORCENTAJE', nombre: 'Un porcentaje' }] },
+      { k: 'medioDefecto', t: 'Medio de pago si no figura', tipo: 'select', vacio: 'Avisarme', opciones: medios },
+      { k: 'canalId', t: 'Canal de venta', tipo: 'select', opciones: activos('canales') }, { k: 'filaEncabezado', t: 'Fila de los títulos', tipo: 'numero', obligatorio: true },
+      { k: 'continuar', t: 'Los renglones sin fecha ni número continúan el comprobante de arriba', tipo: 'casilla' },
+      { k: 'compararSku', t: 'Los códigos del archivo son los mismos SKU que uso en RUNO', tipo: 'casilla' }], { ...m, canalId: m.canalId || activos('canales')[0].id });
+    f.controles.filaEncabezado.i.addEventListener('change', async () => {
+      const n = leerNumero(f.controles.filaEncabezado.i.value);
+      try { columnas(await llamar('importacion.leer', { texto, sistema: sistema.value.trim(), filaEncabezado: n })); } catch (e) { avisar(e.message, true); }
+    });
+    const afectar = h('input', { type: 'checkbox', checked: true });
+    const estado = { medios: m.medios.slice(), clientes: m.clientes.slice() };
+    const armar = () => ({ ...f.leer(), columnas: Object.fromEntries(Object.entries(controles).filter(([, s]) => s.value).map(([k, s]) => [k, s.value])), medios: estado.medios, clientes: estado.clientes });
+    const pedido = () => ({ texto, sistema: sistema.value.trim(), nombreArchivo: nombre || 'Texto pegado', mapeo: armar(), soloRegistro: !afectar.checked });
+    const revisar = async () => {
+      const mia = ++vez;
+      const p = pedido();
+      const v = await llamar('importacion.previsualizar', p);
+      const limpio = JSON.stringify({ ...p.mapeo, clientes: p.mapeo.clientes.filter((c) => c.clienteId !== 'CREAR') });
+      if (limpio !== guardado) { await escribir('importacion.guardarMapeo', { sistema: p.sistema, mapeo: p.mapeo }, 'Columnas de ' + p.sistema); guardado = limpio; }
+      if (mia === vez) revision(v, p, estado, revisar);
+    };
+    const b = botonera('Revisar ventas', null, 'principal');
+    b.onclick = () => ocupar(b, async () => { await revisar(); pasoRevision.scrollIntoView({ block: 'start' }); });
+    pasoColumnas.replaceChildren(h('section', { class: 'panel' }, h('h2', { class: 'paso' }, '2. Qué es cada columna'),
+      h('p', { class: 'tenue' }, r.totalFilas + ' filas. ' + (r.deGuardada ? 'Se usan las columnas que guardaste para este sistema.' : 'Las columnas se propusieron por su título: revisalas. Se guardan para la próxima vez.')),
+      campos, h('details', {}, h('summary', {}, 'Ver las primeras filas del archivo'), h('div', { style: 'overflow-x:auto' }, tabla(r.columnas.map((c, i) => ({ t: c, v: (x) => x[i] })), r.muestra))),
+      h('div', { class: 'seccion' }, h('h2', {}, 'Formato'), f.el),
+      h('div', { class: 'seccion' }, h('h2', {}, 'Efecto en RUNO'), h('label', { class: 'casilla' }, afectar, h('span', {}, 'Descontar stock y registrar los cobros en caja y cuentas corrientes')),
+        h('p', { class: 'tenue chico' }, 'Sin tildar, solo se registran las ventas: suman en el historial y los KPIs, pero no mueven stock ni dinero.')), h('div', { class: 'paginas' }, b)));
+  }
+
+  /** v: vista previa del servidor. p: el pedido exacto que se revisó, que es el que se importa. */
+  function revision(v, p, estado, revisar) {
+    const s = v.resumen;
+    const cifra = (t, n, nota) => h('div', { class: 'cifra' }, h('span', {}, t), h('b', {}, n), nota ? h('span', {}, nota) : null);
+    const n = [];
+    n.push(h('div', { class: 'cifras' }, cifra('Para importar', numero(s.nuevas), dinero(s.total)), cifra('Ya importadas', numero(s.duplicadas), 'Se omiten, no se pisan'), cifra('Sin importar', numero(s.conError), 'Con error o sin definir')));
+    v.avisos.filter((a) => a.tipo !== 'IMPORTACION_PARCIAL').forEach((a) => n.push(h('div', { class: 'aviso' }, h('span', {}, a.mensaje))));
+    if (s.sinNumero) n.push(h('p', { class: 'tenue' }, 'Hay ' + s.sinNumero + ' filas sin número de comprobante: cada una es una venta y se reconoce por su contenido.'));
+
+    if (v.pendientes.productos.length) {
+      n.push(h('div', { class: 'seccion' }, h('h2', {}, 'Productos para vincular'), tabla([
+        { t: 'En el archivo', v: (x) => [x.codigo, x.descripcion && x.descripcion !== x.codigo ? h('span', { class: 'tenue' }, ' · ' + x.descripcion) : ''] }, { t: 'Unidad', v: (x) => x.unidad || '' }, { t: 'Renglones', der: true, v: (x) => numero(x.veces) },
+        { t: 'Motivo', v: (x) => x.motivo }, { t: '', v: (x) => botonera('Vincular o crear', () => vincularExterno(p.sistema, x, () => recargar())) }], v.pendientes.productos)));
+    }
+    const elegir = (titulo, lista, opciones, tipo, campo) => {
+      if (!lista.length) return;
+      const filas = lista.map((x) => ({ x, s: h('select', { 'aria-label': titulo + ': ' + x.texto }, h('option', { value: '' }, 'Elegir…'), opciones.map((o) => h('option', { value: o.id }, o.nombre))) }));
+      const b = botonera('Aplicar', null);
+      b.onclick = () => ocupar(b, async () => {
+        const hechos = filas.filter((y) => y.s.value).map((y) => ({ texto: y.x.texto, [campo]: y.s.value }));
+        if (!hechos.length) throw new ErrorCampo('Elegí al menos una opción.');
+        estado[tipo] = estado[tipo].filter((y) => !hechos.some((z) => normal(z.texto) === normal(y.texto))).concat(hechos);
+        await revisar();
+      });
+      n.push(h('div', { class: 'seccion' }, h('h2', {}, titulo), tabla([{ t: 'En el archivo', v: (y) => y.x.texto }, { t: 'Renglones', der: true, v: (y) => numero(y.x.veces) }, { t: 'En RUNO', v: (y) => y.s }], filas), h('div', { class: 'paginas' }, b)));
+    };
+    elegir('Medios de pago para definir', v.pendientes.medios, [...activos('mediosPago'), { id: 'CUENTA_CORRIENTE', nombre: 'Cuenta corriente' }], 'medios', 'medioId');
+    const lugarClientes = h('div', {});
+    n.push(lugarClientes);
+    if (v.pendientes.clientes.length) {
+      llamar('clientes.listar').then((cl) => {
+        const aqui = n.length;
+        elegir('Clientes a cuenta corriente para definir', v.pendientes.clientes, [...(puede('clientes.editar') ? [{ id: 'CREAR', nombre: 'Crear cliente nuevo' }] : []), ...cl.filter((c) => c.estado === 'ACTIVO').map((c) => ({ id: c.clienteId, nombre: c.nombre }))], 'clientes', 'clienteId');
+        lugarClientes.replaceChildren(...n.splice(aqui));
+      }).catch((e) => lugarClientes.replaceChildren(h('p', { class: 'mal' }, e.message)));
+    }
+
+    const ver = h('select', { 'aria-label': 'Mostrar', style: 'max-width:260px' }, h('option', { value: '' }, 'Todos los comprobantes'), Object.entries(ESTADOS_IMP).map(([id, x]) => h('option', { value: id }, x[0])));
+    const lugar = h('div', {});
+    let tope = 50;
+    const detalle = (c) => dialogo(c.numero || 'Fila ' + c.filas[0], [h('p', {}, [c.fecha ? fecha(c.fecha) : c.fechaTexto, c.cliente, dinero(c.total)].filter(Boolean).join(' · ')), c.motivo ? h('p', { class: c.estado === 'ERROR' ? 'mal' : 'tenue' }, c.motivo) : null,
+      tabla([{ t: 'En el archivo', v: (l) => [l.codigo, l.descripcion].filter(Boolean).join(' · ') }, { t: 'Cantidad', der: true, v: (l) => numero(l.cantidad) + ' ' + l.unidad }, { t: 'Producto en RUNO', v: (l) => l.producto || h('span', { class: 'marca ojo' }, 'Sin definir') },
+        { t: 'Sale de stock', der: true, v: (l) => (l.cantidadBase ? cantidadDe(l.cantidadBase, l.unidadBase) : '') }, { t: 'Importe', der: true, v: (l) => dinero(l.neto) },
+        { t: '', v: (l) => (l.via === 'ALIAS' ? botonera('Cambiar vínculo', (e) => { e.target.closest('dialog').close(); vincularExterno(p.sistema, { codigo: l.codigo || l.descripcion, descripcion: l.descripcion, unidad: l.unidad || null, sugerido: l.productoId, factorSugerido: l.factor }, () => recargar()); }, 'simple') : '') }], c.lineas)], []);
+    const pintar = () => {
+      const l = v.comprobantes.filter((c) => !ver.value || c.estado === ver.value);
+      lugar.replaceChildren(tabla([{ t: 'Comprobante', v: (c) => c.numero || 'Fila ' + c.filas[0] }, { t: 'Fecha', v: (c) => (c.fecha ? fecha(c.fecha) : c.fechaTexto) }, { t: 'Cliente', v: (c) => c.cliente || '' }, { t: 'Resultado', v: (c) => [marcaDe(ESTADOS_IMP[c.estado]), c.motivo ? h('div', { class: 'chico tenue' }, c.motivo) : ''] },
+        { t: 'Total', der: true, v: (c) => dinero(c.total) }], l.slice(0, tope), { clic: detalle, vacio: 'No hay comprobantes en ese estado.' }), l.length > tope ? h('div', { class: 'paginas' }, botonera('Mostrar más', () => { tope += 200; pintar(); })) : '');
+    };
+    ver.addEventListener('change', (e) => { e.stopPropagation(); tope = 50; pintar(); });
+    pintar();
+    const reporte = () => tabla([{ t: 'Resultado', v: (c) => ESTADOS_IMP[c.estado][0] }, { t: 'Filas', v: (c) => c.filas.join(' ') }, { t: 'Comprobante', v: (c) => c.numero || '' }, { t: 'Fecha', v: (c) => (c.fecha ? fecha(c.fecha) : c.fechaTexto) }, { t: 'Cliente', v: (c) => c.cliente || '' }, { t: 'Total', v: (c) => dinero(c.total) }, { t: 'Motivo', v: (c) => c.motivo }], v.comprobantes);
+    const imp = botonera(s.nuevas === 1 ? 'Importar 1 venta' : 'Importar ' + numero(s.nuevas) + ' ventas', null, 'principal');
+    imp.disabled = !s.nuevas;
+    imp.onclick = () => ocupar(imp, async () => {
+      const r = await escribir('importacion.aplicar', p, 'Importación de ' + s.nuevas + ' ventas de ' + p.sistema);
+      E.catalogo = null;
+      await ir('importarVentas');
+      avisar(r.importadas + ' ventas importadas.');
+      mostrarLote(r.loteId, () => ir('importarVentas'));
+    });
+    const recargar = async () => { try { await revisar(); } catch (e) { avisar(e.message, true); } };
+    pasoRevision.replaceChildren(h('section', { class: 'panel' }, h('h2', { class: 'paso' }, '3. Revisión'), h('p', { class: 'tenue' }, 'Todavía no se importó nada.' + (v.soloRegistro ? ' Elegiste solo registrar: no se moverá stock ni dinero.' : '')), n,
+      h('div', { class: 'seccion' }, h('h2', {}, 'Comprobantes'), ver, lugar), h('div', { class: 'paginas' }, imp), exportarTabla('Revisión de importación', reporte)));
+  }
+
+  const lotes = listado('importacion.lotes', [], (r) => tabla([{ t: 'Archivo', v: (l) => l.nombre_archivo }, { t: 'Cuándo', v: (l) => diaDe(l.fecha_hora) + ' ' + hora(l.fecha_hora) }, { t: 'Sistema', v: (l) => l.sistema_origen }, { t: 'Usuario', v: (l) => l.usuario }, { t: 'Estado', v: (l) => marcaDe(ESTADOS_LOTE[l.estado]) },
+    { t: 'Importadas', der: true, v: (l) => numero(l.importadas) }, { t: 'Ya estaban', der: true, v: (l) => numero(l.omitidas_duplicadas) }, { t: 'Con error', der: true, v: (l) => numero(l.con_error) }, { t: 'Total', der: true, v: (l) => dinero(l.importe_total) }],
+  r.filas, { clic: (l) => mostrarLote(l.lote_id, () => ir('importarVentas')), vacio: 'Todavía no importaste ningún archivo.' }), 'Importaciones');
+  main.replaceChildren(encabezado('Importar ventas', botonera('Volver', () => ir('ventas'))), h('section', { class: 'panel' }, h('h2', { class: 'paso' }, '1. Archivo'),
+    h('p', {}, 'Sirve para el CSV de cualquier facturador que detalle los productos vendidos. Nada se guarda como venta hasta que confirmes la revisión.'),
+    h('div', { class: 'grilla' }, h('label', { class: 'campo' }, h('span', {}, 'Sistema de origen *'), sistema, h('small', {}, 'Usá siempre el mismo nombre para el mismo sistema')), h('label', { class: 'campo' }, h('span', {}, 'Archivo CSV'), archivo)),
+    h('datalist', { id: 'sistemas-imp' }, previas.sistemas.map((x) => h('option', { value: x }))),
+    h('details', {}, h('summary', {}, 'O pegar el contenido'), area), h('div', { class: 'paginas' }, botonera('Descargar un CSV de ejemplo', () => bajarTexto(CSV_EJEMPLO, 'RUNO ejemplo de ventas.csv'), 'simple'), seguir)), pasoColumnas, pasoRevision,
+  h('h2', { class: 'separador' }, 'Importaciones anteriores'), lotes.el);
+}
+
+/** x: { codigo, descripcion, unidad, sugerido, factorSugerido }. Queda guardado para las próximas importaciones de ese sistema. */
+async function vincularExterno(sistema, x, luego, elegido) {
+  let cat;
+  try { cat = await catalogo(true); } catch (e) { return avisar(e.message, true); }
+  const nombreDe = (p) => p.nombre + (p.marca ? ' · ' + p.marca : '');
+  const unidadDe = (p) => { const u = E.config.unidades.find((y) => y.id === p.unidadBase); return (u ? u.nombre : p.unidadBase).toLowerCase(); };
+  const q = h('input', { 'aria-label': 'Buscar producto', placeholder: 'Buscar por nombre, marca o SKU', autocomplete: 'off' });
+  const sel = h('select', { size: 7, 'aria-label': 'Producto', style: 'min-height:150px;margin-top:.5rem' });
+  const factor = h('input', { inputmode: 'decimal', autocomplete: 'off', value: escribirNumero(elegido ? 1 : x.factorSugerido || (x.unidad ? null : 1)) });
+  const rotulo = h('span', {});
+  const deProducto = () => cat.productos.find((p) => p.productoId === sel.value);
+  const pintar = () => {
+    const antes = sel.value || elegido || x.sugerido || '';
+    const partes = normal(q.value).split(/\s+/).filter(Boolean);
+    sel.replaceChildren(...cat.productos.filter((p) => p.estado === 'ACTIVO' && partes.every((t) => normal([p.nombre, p.marca, p.sku].join(' ')).includes(t))).slice(0, 200).map((p) => h('option', { value: p.productoId }, nombreDe(p))));
+    if ([...sel.options].some((o) => o.value === antes)) sel.value = antes;
+    rotular();
+  };
+  const rotular = () => { const p = deProducto(); rotulo.textContent = 'Cada ' + (x.unidad ? '"' + x.unidad + '"' : 'unidad') + ' del archivo equivale a esta cantidad de ' + (p ? unidadDe(p) : 'unidad base') + ' *'; };
+  q.addEventListener('input', pintar); sel.addEventListener('change', rotular);
+  const b = botonera('Vincular', null, 'principal');
+  const d = dialogo('Vincular producto', [h('p', {}, h('b', {}, x.codigo), x.descripcion && x.descripcion !== x.codigo ? ' · ' + x.descripcion : ''), q, sel, h('label', { class: 'campo', style: 'margin-top:.8rem' }, rotulo, factor, h('small', {}, 'Ej.: 6 si en el archivo se vende por pack de 6; 1 si es la misma unidad.'))], [
+    puede('productos.editar') ? botonera('Crear producto', () => { d.close(); editarProducto(null, cat, { nombre: x.descripcion || x.codigo }, (r) => vincularExterno(sistema, x, luego, r.productoId)); }) : null, b].filter(Boolean));
+  b.onclick = () => ocupar(b, async () => {
+    const n = leerNumero(factor.value);
+    if (!sel.value) throw new ErrorCampo('Elegí un producto.');
+    if (!(n > 0)) { factor.focus(); throw new ErrorCampo('Indicá la equivalencia con un número mayor que cero.'); }
+    await escribir('importacion.vincular', { sistema, codigo: x.codigo, unidad: x.unidad, productoId: sel.value, factor: n }, 'Vincular ' + x.codigo);
+    d.close(); avisar('Producto vinculado.'); luego();
+  });
+  pintar();
+}
+
+async function mostrarLote(loteId, luego) {
+  let r;
+  try { r = await llamar('importacion.reporte', { loteId }); } catch (e) { return avisar(e.message, true); }
+  const l = r.lote;
+  const filas = [...r.ventas.map((v) => ['IMPORTADA', '', v.comprobante || '', 'N.º ' + v.numero, fecha(v.fecha), v.cliente, v.total, v.estado === 'ANULADA' ? 'Venta anulada' : '', v.ventaId]), ...r.omitidas.map((o) => [o[2], o[0], o[1], '', '', '', null, o[3]])];
+  const T = { IMPORTADA: ['Importada', 'bien'], DUPLICADA: ESTADOS_IMP.DUPLICADA, ERROR: ESTADOS_IMP.ERROR };
+  const armar = (todas) => tabla([{ t: 'Comprobante', v: (f) => f[2] || (f[1] ? 'Fila ' + f[1] : f[3]) }, { t: 'Resultado', v: (f) => marcaDe(T[f[0]]) }, { t: 'Venta', v: (f) => f[3] }, { t: 'Fecha', v: (f) => (f[4] ? h('span', { style: 'white-space:nowrap' }, f[4]) : '') }, { t: 'Cliente', v: (f) => f[5] }, { t: 'Filas', v: (f) => f[1] }, { t: 'Detalle', v: (f) => f[7] }, { t: 'Total', der: true, v: (f) => (f[6] === null ? '' : dinero(f[6])) }],
+    todas ? filas : filas.slice(0, 100), { vacio: 'Sin comprobantes.' });
+  const vigentes = r.ventas.filter((v) => v.estado === 'CONFIRMADA').length;
+  const d = dialogo('Importación de ' + l.nombre_archivo, [h('p', {}, marcaDe(ESTADOS_LOTE[l.estado]), ' ' + l.sistema_origen + ' · ' + l.usuario + ' · ' + diaDe(l.fecha_hora) + ' ' + hora(l.fecha_hora)),
+    h('div', { class: 'cifras' }, [['Importadas', numero(l.importadas), dinero(l.importe_total)], ['Ya estaban', numero(l.omitidas_duplicadas), 'No se tocaron'], ['Con error', numero(l.con_error), 'No se importaron']].map((c) => h('div', { class: 'cifra' }, h('span', {}, c[0]), h('b', {}, c[1]), h('span', {}, c[2])))),
+    l.observaciones ? h('p', { class: 'tenue' }, l.observaciones) : null, l.estado === 'ANULADA' ? h('p', { class: 'mal' }, 'Anulada por ' + l.anulada_por + '. Motivo: ' + l.anulacion_motivo) : null,
+    armar(false), filas.length > 100 ? h('p', { class: 'tenue' }, 'Se muestran 100 de ' + filas.length + '. El reporte descargado los trae todos.') : null, exportarTabla('Reporte de importación', () => armar(true)), h('p', { class: 'tenue chico' }, 'Lote ' + l.lote_id)],
+  [vigentes && l.estado !== 'ANULADA' && puede('ventas.anular') ? botonera('Anular importación', () => { d.close(); pedirAnulacion('la importación completa (' + vigentes + (vigentes === 1 ? ' venta)' : ' ventas)'), 'importacion.anular', l.lote_id, luego); }, 'peligro') : null].filter(Boolean));
+}
+
+/** Datos previstos para facturar más adelante. No activa nada. */
+async function panelFiscal(lugar) {
+  const f0 = await llamar('fiscal.leer');
+  const f = formulario([{ k: 'modo_actual', t: 'Modo actual', tipo: 'select', opciones: [{ id: 'SOLO_INTERNO', nombre: 'Solo comprobantes internos' }, { id: 'IMPORTACION_CSV', nombre: 'Facturo en otro sistema e importo las ventas' }] }, { k: 'cuit_empresa', t: 'CUIT' }, { k: 'punto_venta_previsto', t: 'Punto de venta previsto', tipo: 'numero' },
+    { k: 'condicion_iva_prevista', t: 'Condición frente al IVA', tipo: 'select', vacio: 'Sin definir', opciones: [{ id: 'RESPONSABLE_INSCRIPTO', nombre: 'Responsable inscripto' }, { id: 'MONOTRIBUTO', nombre: 'Monotributo' }, { id: 'EXENTO', nombre: 'Exento' }] }, { k: 'notas_migracion', t: 'Notas', tipo: 'area' }], f0);
+  const b = botonera('Guardar', null, 'principal');
+  b.onclick = () => ocupar(b, async () => { await escribir('fiscal.guardar', f.leer(), 'Preparación fiscal'); avisar('Configuración guardada.'); });
+  lugar.replaceChildren(h('section', { class: 'panel' }, h('h2', {}, 'Preparación para facturar (ARCA)'), h('p', { class: 'tenue' }, 'RUNO todavía no emite facturas: estos datos quedan guardados para cuando se active. Los comprobantes siguen siendo internos.'), f.el, h('div', { style: 'margin-top:.9rem' }, b)));
 }
 </script>
   <script>
@@ -1268,7 +1505,7 @@ async function cargarIngreso(main) {
     h('div', { class: 'columna' }, h('section', { class: 'panel' }, h('h2', { class: 'paso' }, '1. Proveedor'), datos.el),
       h('section', { class: 'panel' }, h('h2', { class: 'paso' }, '2. Productos'), h('div', { class: 'buscar' }, buscador, bEscanear), resultados)),
     h('section', { class: 'panel' }, h('h2', { class: 'paso' }, '3. Detalle y pago'), cajaLineas,
-      h('div', { class: 'seccion' }, h('h2', {}, 'Gastos adicionales'), h('p', { class: 'tenue chico' }, 'Flete o combustible de esta compra. Se pagan y quedan registrados acá, pero no cambian el costo de los productos. No los repitas en Gastos.'), cajaAdic, botonera('Agregar gasto', sumarAdicional, 'simple')),
+      h('div', { class: 'seccion' }, h('h2', {}, 'Gastos adicionales'), h('p', { class: 'tenue chico' }, 'Flete o combustible de esta compra. Se pagan con esta compra y figuran solos en Gastos, sin salir dos veces de la caja. No cambian el costo de los productos.'), cajaAdic, botonera('Agregar gasto', sumarAdicional, 'simple')),
       h('details', {}, h('summary', {}, 'Descuento y observaciones'), h('label', { class: 'campo' }, h('span', {}, 'Descuento del proveedor ($)'), descuento), h('label', { class: 'campo', style: 'margin-top:.6rem' }, h('span', {}, 'Observaciones'), obs)),
       h('div', { class: 'seccion' }, h('h2', {}, 'Pagos'), pagos.el, botonera('Agregar otro medio', () => pagos.otro(calcular().total), 'simple'), botonera('Dejar todo a deber', () => pagos.vaciar(), 'simple')),
       totales, boton)));
@@ -1960,10 +2197,10 @@ function vistaCaja(main) {
 
 function vistaGastos(main) {
   const l = listado('gastos.listar', FILTRO_FECHAS, (r) => [h('p', { class: 'tenue' }, 'Total vigente: ' + dinero(r.suma)),
-    tabla([{ t: 'Concepto', v: (g) => g.concepto }, { t: 'Fecha', v: (g) => fecha(g.fecha) }, { t: 'Categoría', v: (g) => g.categoria }, { t: 'Medio', v: (g) => g.medio }, { t: 'Usuario', v: (g) => g.usuario }, { t: 'Importe', der: true, v: (g) => dinero(g.importe) },
-      { t: '', v: (g) => (g.estado === 'CONFIRMADO' ? botonera('Anular', () => pedirAnulacion('el gasto ' + g.concepto, 'gastos.anular', g.gastoId, () => l.cargar(r.pagina)), 'simple mal') : h('span', { class: 'marca mal' }, 'Anulado')) }], r.filas, { clase: (g) => (g.estado === 'ANULADO' ? 'tachado' : ''), vacio: 'No hay gastos registrados.' })], 'Gastos');
+    tabla([{ t: 'Concepto', v: (g) => g.concepto }, { t: 'Fecha', v: (g) => fecha(g.fecha) }, { t: 'Categoría', v: (g) => g.categoria }, { t: 'Medio', v: (g) => (g.refTipo === 'INGRESO' ? 'Con el ingreso' : g.medio) }, { t: 'Usuario', v: (g) => g.usuario }, { t: 'Importe', der: true, v: (g) => dinero(g.importe) },
+      { t: '', v: (g) => (g.estado === 'CONFIRMADO' && g.refTipo === 'INGRESO' ? h('span', { class: 'tenue chico' }, 'Se anula con el ingreso') : g.estado === 'CONFIRMADO' ? botonera('Anular', () => pedirAnulacion('el gasto ' + g.concepto, 'gastos.anular', g.gastoId, () => l.cargar(r.pagina)), 'simple mal') : h('span', { class: 'marca mal' }, 'Anulado')) }], r.filas, { clase: (g) => (g.estado === 'ANULADO' ? 'tachado' : ''), vacio: 'No hay gastos registrados.' })], 'Gastos');
   main.replaceChildren(encabezado('Gastos', botonera('Registrar gasto', () => dialogoGuardar('Registrar gasto', [{ k: 'concepto', t: 'Concepto', obligatorio: true, ancho: true }, { k: 'categoriaId', t: 'Categoría', tipo: 'select', opciones: activos('categoriasGasto') }, { k: 'importe', t: 'Importe', tipo: 'numero', obligatorio: true }, { k: 'medioId', t: 'Medio de pago', tipo: 'select', opciones: activos('mediosPago') }, { k: 'fecha', t: 'Fecha', tipo: 'fecha', ayuda: 'Vacía = hoy' }, { k: 'observaciones', t: 'Observaciones', tipo: 'area' }], {}, 'gastos.registrar', (v) => v, (v) => 'Gasto ' + v.concepto, () => l.cargar(),
-    h('p', { class: 'tenue chico' }, 'No cargues acá compras de mercadería: van en Ingresos, porque son costo de productos.')), 'principal')), l.el);
+    h('p', { class: 'tenue chico' }, 'No cargues acá compras de mercadería: van en Ingresos, porque son costo de productos. El flete de una compra también se carga ahí y aparece solo en esta lista.')), 'principal')), l.el);
 }
 
 function vistaSocios(main) {
@@ -2046,7 +2283,9 @@ function vistaConfiguracion(main) {
     c[clave].forEach(sumar);
     return seccion(titulo, clave, [caja, botonera('Agregar', () => sumar({}), 'simple')], () => filas.filter((f) => f.x.id || f.n.value.trim()).map((f) => ({ id: f.x.id || null, nombre: f.n.value.trim(), activo: f.a.checked })));
   });
-  main.replaceChildren(encabezado('Configuración'), seccion('Empresa', 'empresa', fe.el, () => fe.leer()), seccion('Identidad visual', 'marca', [fm.el, h('div', { class: 'seccion' }, h('label', { class: 'campo' }, h('span', {}, 'Logo'), archivo), vista)], () => ({ ...fm.leer(), logo })), seccion('Ventas', 'ventas', fv.el, () => fv.leer()), seccion('Inventario', 'inventario', fi.el, () => fi.leer()), seccion('Ingresos', 'compras', fc.el, () => fc.leer()), ...listas);
+  const fiscal = h('div', {});
+  main.replaceChildren(encabezado('Configuración'), seccion('Empresa', 'empresa', fe.el, () => fe.leer()), seccion('Identidad visual', 'marca', [fm.el, h('div', { class: 'seccion' }, h('label', { class: 'campo' }, h('span', {}, 'Logo'), archivo), vista)], () => ({ ...fm.leer(), logo })), seccion('Ventas', 'ventas', fv.el, () => fv.leer()), seccion('Inventario', 'inventario', fi.el, () => fi.leer()), seccion('Ingresos', 'compras', fc.el, () => fc.leer()), fiscal, ...listas);
+  panelFiscal(fiscal).catch((e) => fiscal.replaceChildren(errorCarga(e, () => ir('configuracion'))));
 }
 
 /** Achica el logo para que entre en una celda (máx. 40.000 caracteres). */
@@ -2098,7 +2337,7 @@ function dialogoPlataforma() {
 /* Arranque, ingreso y navegación. */
 const VISTAS = {
   inicio: { t: 'Inicio', fn: vistaInicio },
-  ventas: { t: 'Ventas', alguno: ['ventas.ver', 'ventas.crear'], fn: vistaVentas },
+  ventas: { t: 'Ventas', alguno: ['ventas.ver', 'ventas.crear', 'ventas.importar'], fn: vistaVentas },
   ingresos: { t: 'Ingresos', permiso: ['ingresos.ver'], fn: vistaIngresos },
   inventarios: { t: 'Inventarios', permiso: ['productos.ver'], fn: vistaInventarios },
   productos: { t: 'Productos', permiso: ['productos.ver'], fn: vistaProductos },
@@ -2115,6 +2354,7 @@ const VISTAS = {
   promociones: { oculta: true, padre: 'productos', permiso: ['promociones.editar', 'productos.ver'], fn: vistaPromociones },
   importar: { oculta: true, padre: 'productos', permiso: ['productos.editar'], fn: vistaImportar },
   etiquetas: { oculta: true, padre: 'productos', permiso: ['productos.ver', 'codigos.vincular'], fn: vistaEtiquetas },
+  importarVentas: { oculta: true, padre: 'ventas', permiso: ['ventas.importar'], fn: vistaImportarVentas },
   arqueos: { oculta: true, padre: 'caja', permiso: ['caja.ver'], fn: vistaArqueos },
   alertas: { oculta: true, padre: 'inventarios', permiso: ['productos.ver'], fn: vistaAlertas },
   lotes: { oculta: true, padre: 'inventarios', permiso: ['productos.ver'], fn: vistaLotes },

@@ -5,3 +5,5 @@ datos/
 *.csv
 *.xlsx
 *.pdf
+# Ejemplos inventados para las pruebas
+!test/ejemplos/*.csv

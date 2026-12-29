@@ -1,4 +1,4 @@
-# Esquema de datos (versión 3)
+# Esquema de datos (versión 4)
 
 Generado con `npm run esquema`. La primera columna de cada hoja es su identificador.
 
@@ -168,9 +168,9 @@ Cargos y pagos con signo y saldo posterior.
 
 ### Ventas
 
-Cabecera. `cobrado` y `pendiente` son los del momento de la venta. Las columnas `comprobanteExternoId` a `sincError` están reservadas para facturación externa.
+Cabecera. `cobrado` y `pendiente` son los del momento de la venta. `origen`: RUNO, EXTERNO_CSV o API_EXTERNA. `estado_fiscal`: NO_FISCAL, PENDIENTE_ARCA, FACTURADO, RECHAZADO u OBSERVADO. `solo_registro`: importada sin mover stock ni dinero.
 
-`ventaId` · `numero` · `fecha` · `fechaHora` · `usuarioId` · `usuarioNombre` · `canalId` · `entrega` · `direccionEntrega` · `clienteId` · `clienteNombre` · `bruto` · `descuentoLineas` · `descuentoGlobalPorc` · `descuentoGlobal` · `total` · `cobrado` · `pendiente` · `descuentoAutorizadoPor` · `observaciones` · `estado` · `anuladaEn` · `anuladaPor` · `anulacionMotivo` · `comprobanteExternoId` · `sistemaExterno` · `sincEstado` · `sincFecha` · `sincError` · `opId`
+`ventaId` · `numero` · `fecha` · `fechaHora` · `usuarioId` · `usuarioNombre` · `canalId` · `entrega` · `direccionEntrega` · `clienteId` · `clienteNombre` · `bruto` · `descuentoLineas` · `descuentoGlobalPorc` · `descuentoGlobal` · `total` · `cobrado` · `pendiente` · `descuentoAutorizadoPor` · `observaciones` · `estado` · `anuladaEn` · `anuladaPor` · `anulacionMotivo` · `opId` · `origen` · `comprobante_externo` · `sistema_origen` · `hash_importacion` · `lote_importacion_id` · `estado_fiscal` · `cae_o_comprobante_fiscal` · `fecha_sync_fiscal` · `error_fiscal` · `reintentos_fiscales` · `solo_registro`
 
 ### VentasDetalle
 
@@ -216,9 +216,9 @@ Comparación entre saldo esperado y contado, por medio.
 
 ### Gastos
 
-Gastos operativos.
+Gastos operativos. Con `refTipo` INGRESO es el flete u otro adicional de una compra: ya salió de la caja con ella.
 
-`gastoId` · `fecha` · `fechaHora` · `categoriaId` · `concepto` · `importe` · `medioId` · `observaciones` · `usuarioId` · `estado` · `anuladaEn` · `anuladaPor` · `anulacionMotivo` · `opId`
+`gastoId` · `fecha` · `fechaHora` · `categoriaId` · `concepto` · `importe` · `medioId` · `observaciones` · `usuarioId` · `estado` · `anuladaEn` · `anuladaPor` · `anulacionMotivo` · `opId` · `refTipo` · `refId`
 
 ### Retiros
 
@@ -231,6 +231,24 @@ Retiros de socios, separados de los gastos.
 Una fila por socio; `grupoId` une las partes de un mismo aporte.
 
 `aporteId` · `grupoId` · `fecha` · `fechaHora` · `socioId` · `importe` · `porcentaje` · `medioId` · `nota` · `usuarioId` · `estado` · `anuladaEn` · `anuladaPor` · `anulacionMotivo` · `opId`
+
+### Importaciones_Ventas
+
+Un lote por archivo. `total_filas` cuenta filas; `importadas`, `omitidas_duplicadas` y `con_error`, comprobantes. `estado`: PREVISUALIZADA, APLICADA, PARCIAL o ANULADA. `detalle_filas`: JSON con lo que no se importó y por qué.
+
+`lote_id` · `empresa_id` · `fecha_hora` · `usuario` · `nombre_archivo` · `hash_archivo` · `total_filas` · `importadas` · `omitidas_duplicadas` · `con_error` · `estado` · `observaciones` · `sistema_origen` · `solo_registro` · `importe_total` · `detalle_filas` · `anulada_en` · `anulada_por` · `anulacion_motivo`
+
+### Alias_Productos_Externos
+
+Código o nombre de otro sistema y el producto que le corresponde. `factor_conversion` = unidades base por cada `unidad_externa`.
+
+`alias_id` · `empresa_id` · `sistema_origen` · `codigo_o_nombre_externo` · `producto_id` · `factor_conversion` · `unidad_objetivo` · `actualizado_en` · `unidad_externa`
+
+### Config_Fiscal_Futura
+
+Datos previstos para facturar. No activan nada. `proveedor_api_fiscal` está vacío hasta contratar uno.
+
+`empresa_id` · `modo_actual` · `cuit_empresa` · `punto_venta_previsto` · `condicion_iva_prevista` · `proveedor_api_fiscal` · `notas_migracion` · `actualizado_en`
 
 ### Operaciones
 

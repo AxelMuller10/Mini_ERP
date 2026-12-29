@@ -3,6 +3,7 @@
  *  1. El stock sube solo por lo efectivamente recibido, en unidad base. La recepción puede ser parcial y completarse después.
  *  2. Total = productos − descuento + gastos adicionales (flete, combustible). El pago sale de los medios elegidos; el resto queda como deuda.
  *  3. El flete y demás adicionales se pagan y quedan registrados, pero NO forman parte del costo de ningún producto: los cubre el margen.
+ *     Cada uno figura además en Gastos como gasto operativo vinculado al ingreso. Ese gasto no mueve dinero: ya salió con el pago del ingreso.
  *     El descuento sí se reparte entre las líneas por valor, con suma exacta al centavo.
  *  4. Costo final por unidad base = (importe − descuento) ÷ cantidad en unidad base. Sin costo cargado, queda sin calcular.
  *  5. Al recibir, el costo del producto pasa a ser el último o el promedio ponderado (Configuración). No es un gasto operativo.
@@ -174,6 +175,10 @@ function confirmarIngreso_(ctx, datos) {
     });
     if (l.recibidaBase) recibirLinea_(ctx, d, l.recibidaBase, l.lote, l.vencimiento);
   });
+  adicionales.forEach((a) => ctx.tx.insertar('Gastos', {
+    gastoId: nuevoId_('gas'), fecha, fechaHora: ctx.ahora, categoriaId: CATEGORIA_FLETES.id, concepto: a.concepto + ' · Ingreso ' + numero, importe: a.importe,
+    observaciones: nombre, usuarioId: ctx.usuario.usuarioId, estado: 'CONFIRMADO', opId: ctx.tx.meta.opId, refTipo: 'INGRESO', refId: ingresoId
+  }));
   pagarConMedios_(ctx, pagos, 'INGRESO', ingresoId, 'PAGO_INGRESO', 'Ingreso ' + numero + ' · ' + nombre, fecha);
   if (pendiente) moverProveedor_(ctx, proveedor.proveedorId, 'CARGO', pesos_(pendiente), 'INGRESO', ingresoId, 'Ingreso ' + numero, fecha);
   ctx.tx.auditar('INGRESO_CONFIRMADO', 'Ingreso', ingresoId, null, { numero, proveedor: nombre, total: pesos_(total), pagado: pesos_(pagado), pendiente: pesos_(pendiente), recepcionCompleta: completa });
@@ -250,6 +255,9 @@ function anularIngreso_(ctx, datos) {
     });
   });
   revertirLotes_(ctx, 'INGRESO', ing.ingresoId);
+  ctx.db.filas('Gastos').filter((g) => g.refTipo === 'INGRESO' && g.refId === ing.ingresoId && g.estado === 'CONFIRMADO').forEach((g) => {
+    ctx.tx.actualizar('Gastos', g.gastoId, { estado: 'ANULADO', anuladaEn: ctx.ahora, anuladaPor: ctx.usuario.usuarioId, anulacionMotivo: motivo });
+  });
   revertirDinero_(ctx, 'INGRESO', ing.ingresoId);
   if (ing.pendiente) moverProveedor_(ctx, ing.proveedorId, 'ANULACION_CARGO', -ing.pendiente, 'INGRESO', ing.ingresoId, 'Ingreso ' + ing.numero);
   return { ingresoId: ing.ingresoId };

@@ -1,0 +1,7 @@
+Fecha;Tipo;Punto de venta;Número;Código;Descripción;Cantidad;Unidad;Precio unitario;Bonificación;Forma de pago;Cliente
+05/12/2026;Factura B;0003;00000101;COLA-1;Demo cola;2;un;1.100,50;;Efectivo;Consumidor final
+05/12/2026;Factura B;0003;00000101;7790001000026;Demo cola pack;1;;5.500,00;500,00;Efectivo;Consumidor final
+05/12/2026;Factura A;0003;00000101;QUE-9;Queso barra demo;1,5;kg;6.000,00;;Transferencia bancaria;Almacén Norte
+06/12/2026;Factura B;0003;00000102;EXT-55;Papas bolsón demo;2;bulto;4.500,00;;Cta. Cte.;Kiosco Sur
+07/12/2026;Nota de crédito B;0003;00000007;COLA-1;Demo cola;1;un;1.100,50;;Efectivo;Consumidor final
+31/02/2026;Factura B;0003;00000103;COLA-1;Demo cola;1;un;1.100,50;;Efectivo;Consumidor final

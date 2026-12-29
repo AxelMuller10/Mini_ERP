@@ -1,0 +1,7 @@
+"Reporte de ventas"
+"Desde 12/01/2026 hasta 12/31/2026"
+
+"Created at","Order","Lineitem sku","Lineitem name","Lineitem quantity","Lineitem price","Payment method"
+"12/13/2026 10:22","#1001","COLA-1","Demo cola, 500 ml","3","1,200.50","Tarjeta"
+"","","PAP-1","Demo papas","1","500.00",""
+"12/14/2026 18:05","#1002","PAP-1","Demo papas","2","500.00","Efectivo"

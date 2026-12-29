@@ -42,6 +42,12 @@ function marcarEstructura_(id) {
   if (props_().getProperty('ESQUEMA_' + id) !== String(VERSION_ESQUEMA)) props_().setProperty('ESQUEMA_' + id, String(VERSION_ESQUEMA));
 }
 
+/** La próxima solicitud vuelve a revisar la estructura: por ejemplo, después de restaurar un respaldo de una versión anterior. */
+function revisarEstructura_(id) {
+  props_().setProperty('ESQUEMA_' + id, '0');
+  CacheService.getScriptCache().remove('ESQUEMA_' + id);
+}
+
 function actualizarCentral_() {
   if (estructuraAlDia_('central')) return;
   conBloqueo_(() => {
@@ -56,7 +62,8 @@ function instalarCentral_(email) {
   return conBloqueo_(() => {
     const p = props_();
     let ss;
-    if (p.getProperty('CENTRAL_ID')) {
+    const nueva = !p.getProperty('CENTRAL_ID');
+    if (!nueva) {
       ss = SpreadsheetApp.openById(p.getProperty('CENTRAL_ID'));
     } else {
       ss = SpreadsheetApp.create('RUNO · Registro central');
@@ -64,7 +71,7 @@ function instalarCentral_(email) {
     }
     if (!p.getProperty('CLAVE_FIRMA')) p.setProperty('CLAVE_FIRMA', secreto_());
     if (!p.getProperty('PLATAFORMA_EMAIL')) p.setProperty('PLATAFORMA_EMAIL', email);
-    const cambios = asegurarEsquema_(ss, TABLAS_CENTRAL);
+    const cambios = asegurarEsquema_(ss, TABLAS_CENTRAL, nueva);
     SpreadsheetApp.flush();
     const db = dbCentral_();
     const ahora = new Date().toISOString();

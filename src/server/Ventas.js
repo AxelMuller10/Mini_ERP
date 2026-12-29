@@ -181,7 +181,8 @@ function confirmarVenta_(ctx, datos) {
     clienteNombre: cliente ? cliente.nombre : texto_(datos.clienteNombre, 'Nombre del cliente', { max: 120 }) || 'Consumidor ocasional',
     bruto: pesos_(suma('bruto')), descuentoLineas: pesos_(suma('dto')), descuentoGlobalPorc: globalPorc, descuentoGlobal: pesos_(suma('global')),
     total: pesos_(total), cobrado: pesos_(cobrado), pendiente: pesos_(pendiente), descuentoAutorizadoPor: hayManual ? ctx.usuario.usuarioId : null,
-    observaciones: texto_(datos.observaciones, 'Observaciones', { max: 500 }), estado: 'CONFIRMADA', sincEstado: 'NO_APLICA', opId: ctx.tx.meta.opId
+    observaciones: texto_(datos.observaciones, 'Observaciones', { max: 500 }), estado: 'CONFIRMADA', opId: ctx.tx.meta.opId,
+    origen: 'RUNO', estado_fiscal: 'NO_FISCAL', reintentos_fiscales: 0
   });
   lineas.forEach((l, i) => {
     ctx.tx.insertar('VentasDetalle', {
@@ -219,7 +220,7 @@ function siguienteNumero_(ctx, contador) {
 function listarVentas_(ctx, datos) {
   const q = normalizar_(datos.q);
   const filas = filtrarFechas_(ctx.db.filas('Ventas'), datos).filter((v) => (!datos.estado || v.estado === datos.estado) &&
-    (!q || normalizar_(v.numero + ' ' + v.clienteNombre).indexOf(q) >= 0)).reverse();
+    (!datos.origen || v.origen === datos.origen) && (!q || normalizar_([v.numero, v.clienteNombre, v.comprobante_externo].join(' ')).indexOf(q) >= 0)).reverse();
   const r = paginar_(filas, datos);
   const vigentes = filas.filter((v) => v.estado === 'CONFIRMADA');
   r.totales = {
@@ -260,6 +261,13 @@ function marcarAnulado_(ctx, tabla, datos, accion, entidad) {
 
 function anularVenta_(ctx, datos) {
   const { fila: v, motivo } = marcarAnulado_(ctx, 'Ventas', datos, 'VENTA_ANULADA', 'Venta');
+  revertirVenta_(ctx, v, motivo);
+  return { ventaId: v.ventaId };
+}
+
+/** Compensa stock, lotes, dinero y cuenta corriente. Una venta importada como solo registro no movió nada, así que no hay qué compensar. */
+function revertirVenta_(ctx, v, motivo) {
+  if (v.solo_registro) return;
   ctx.db.filas('VentasDetalle').filter((d) => d.ventaId === v.ventaId).forEach((d) => {
     moverStock_(ctx, {
       producto: ctx.db.porId('Productos', d.productoId), tipo: 'ANULACION_VENTA', cantidad: d.cantidad, unidad: d.presentacionNombre,
@@ -269,5 +277,4 @@ function anularVenta_(ctx, datos) {
   revertirLotes_(ctx, 'VENTA', v.ventaId);
   revertirDinero_(ctx, 'VENTA', v.ventaId);
   if (v.pendiente) moverCuenta_(ctx, v.clienteId, 'ANULACION_CARGO', -v.pendiente, 'VENTA', v.ventaId);
-  return { ventaId: v.ventaId };
 }

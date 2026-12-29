@@ -95,7 +95,9 @@ function crear() {
             if (!datos) throw new Error('No grid with id');
             op.rows.forEach((fila, i) => {
               const v = fila.values.map(valorCelda);
-              if (r.appendCells) datos.push(v); else datos[op.start.rowIndex + i] = v;
+              if (r.appendCells) { datos.push(v); return; }
+              const d = datos[op.start.rowIndex + i];
+              v.forEach((x, j) => { while (d.length <= op.start.columnIndex + j) d.push(''); d[op.start.columnIndex + j] = x; });
             });
           });
           ss.hojas.forEach((h) => { h.datos = copia.get(h.id); });

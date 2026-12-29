@@ -60,7 +60,7 @@ function selectorPagos(alCambiar) {
 async function vistaVentas(main) {
   const carga = h('div', {});
   const l = puede('ventas.ver') ? historialVentas() : null;
-  main.replaceChildren(encabezado('Ventas'), carga, l ? [h('h2', { class: 'separador' }, 'Ventas registradas'), l.el].reduce((a, n) => { a.append(n); return a; }, h('div', {})) : '');
+  main.replaceChildren(encabezado('Ventas', puede('ventas.importar') && botonera('Importar CSV', () => ir('importarVentas'))), carga, l ? [h('h2', { class: 'separador' }, 'Ventas registradas'), l.el].reduce((a, n) => { a.append(n); return a; }, h('div', {})) : '');
   if (puede('ventas.crear') && puede('productos.ver')) {
     carga.replaceChildren(h('p', { class: 'cargando' }, 'Preparando la carga…'));
     try { await cargarVenta(carga); } catch (e) { if (!(e instanceof ErrorServidor)) throw e; carga.replaceChildren(errorCarga(e, () => ir('ventas'))); }
@@ -293,11 +293,12 @@ async function cargarVenta(main) {
 }
 
 function historialVentas() {
-  const l = listado('ventas.listar', [...FILTRO_FECHAS, { k: 'q', t: 'Número o cliente' },
-    { k: 'estado', t: 'Estado', tipo: 'select', vacio: 'Todas', opciones: [{ id: 'CONFIRMADA', nombre: 'Confirmadas' }, { id: 'ANULADA', nombre: 'Anuladas' }] }], (r) => [
+  const l = listado('ventas.listar', [...FILTRO_FECHAS, { k: 'q', t: 'Número, comprobante o cliente' },
+    { k: 'estado', t: 'Estado', tipo: 'select', vacio: 'Todas', opciones: [{ id: 'CONFIRMADA', nombre: 'Confirmadas' }, { id: 'ANULADA', nombre: 'Anuladas' }] },
+    { k: 'origen', t: 'Origen', tipo: 'select', vacio: 'Todos', opciones: [{ id: 'RUNO', nombre: 'Hechas en RUNO' }, { id: 'EXTERNO_CSV', nombre: 'Importadas' }] }], (r) => [
     r.total ? h('p', { class: 'tenue' }, 'Ventas vigentes: ' + r.totales.ventas + ' por ' + dinero(r.totales.total) + '. Vendido a cuenta: ' + dinero(r.totales.pendiente) + '.') : null,
     tabla([
-      { t: 'Venta', v: (v) => ['N.º ' + v.numero + ' ', v.estado === 'ANULADA' ? h('span', { class: 'marca mal' }, 'Anulada') : ''] }, { t: 'Fecha', v: (v) => fecha(v.fecha) + ' ' + hora(v.fechaHora) },
+      { t: 'Venta', v: (v) => ['N.º ' + v.numero + ' ', v.estado === 'ANULADA' ? h('span', { class: 'marca mal' }, 'Anulada') : '', v.origen === 'EXTERNO_CSV' ? h('span', { class: 'marca' }, 'Importada') : '', v.comprobante_externo ? h('div', { class: 'chico tenue' }, v.comprobante_externo) : ''] }, { t: 'Fecha', v: (v) => fecha(v.fecha) + (v.origen === 'EXTERNO_CSV' ? '' : ' ' + hora(v.fechaHora)) },
       { t: 'Cliente', v: (v) => v.clienteNombre }, { t: 'Vendedor', v: (v) => v.usuarioNombre }, { t: 'A cuenta', der: true, v: (v) => (v.pendiente ? dinero(v.pendiente) : '') }, { t: 'Total', der: true, v: (v) => dinero(v.total) }
     ], r.filas, { clic: (v) => mostrarVenta(v.ventaId, () => l.cargar(r.pagina)), clase: (v) => (v.estado === 'ANULADA' ? 'tachado' : ''), vacio: 'No hay ventas con esos filtros.' })], 'Ventas');
   return l;
@@ -307,18 +308,21 @@ async function mostrarVenta(ventaId, luego = () => {}) {
   let r;
   try { r = await llamar('ventas.detalle', { ventaId }); } catch (e) { return avisar(e.message, true); }
   const v = r.venta;
+  const externa = v.origen === 'EXTERNO_CSV';
   const armar = () => h('div', { class: 'comprobante' },
     E.config.marca.logo ? h('img', { src: E.config.marca.logo, alt: '' }) : null,
     h('h2', {}, E.config.empresa.nombreComercial), h('p', { class: 'chico tenue' }, [E.config.empresa.direccion, E.config.empresa.telefono, E.config.empresa.email].filter(Boolean).join(' · ')),
     h('div', { class: 'leyenda' }, v.estado === 'ANULADA' ? 'VENTA ANULADA' : 'COMPROBANTE INTERNO · NO VÁLIDO COMO FACTURA'),
-    h('p', {}, h('b', {}, 'Venta N.º ' + v.numero), ' · ' + fecha(v.fecha) + ' ' + hora(v.fechaHora) + ' · ' + v.canal, h('br'), 'Cliente: ' + v.clienteNombre, h('br'),
-      v.entrega === 'REPARTO' ? 'Reparto a: ' + v.direccionEntrega : 'Retira el cliente', h('br'), 'Atendió: ' + v.usuarioNombre),
+    h('p', {}, h('b', {}, 'Venta N.º ' + v.numero), ' · ' + fecha(v.fecha) + (externa ? '' : ' ' + hora(v.fechaHora)) + ' · ' + v.canal, h('br'),
+      externa ? ['Importada de ' + v.sistema_origen + (v.comprobante_externo ? ', comprobante ' + v.comprobante_externo : ''), v.cae_o_comprobante_fiscal ? ', CAE ' + v.cae_o_comprobante_fiscal + ' informado por ese sistema' : '', h('br')] : null, 'Cliente: ' + v.clienteNombre, h('br'),
+      v.entrega === 'REPARTO' ? 'Reparto a: ' + v.direccionEntrega : 'Retira el cliente', h('br'), (externa ? 'Importó: ' : 'Atendió: ') + v.usuarioNombre),
     tabla([{ t: 'Producto', v: (d) => [d.productoNombre, d.descuentoNombre ? h('span', { class: 'chico tenue' }, ' (' + d.descuentoNombre + ')') : ''] }, { t: 'Cantidad', der: true, v: (d) => numero(d.cantidad) + ' ' + d.presentacionNombre + (d.presentacionId === 'alt' ? ' (' + numero(d.cantidadBase) + (d.presentacionNombre === 'Unidad' ? ' kg)' : ' u.)') : '') }, { t: 'Precio', der: true, v: (d) => dinero(d.precioBase) },
       v.descuentoLineas ? { t: 'Descuento', der: true, v: (d) => (d.descuentoLinea ? '− ' + dinero(d.descuentoLinea) : '') } : null,
       { t: 'Importe', der: true, v: (d) => dinero((cent(d.neto) + cent(d.descuentoGlobal)) / 100) }], r.lineas),
     h('div', { class: 'totales' }, v.descuentoGlobal ? h('div', {}, h('span', {}, 'Descuento global ' + numero(v.descuentoGlobalPorc) + ' %'), h('span', {}, '− ' + dinero(v.descuentoGlobal))) : null,
       h('div', { class: 'total' }, h('span', {}, 'Total'), h('span', {}, dinero(v.total))),
       r.pagos.map((p) => h('div', {}, h('span', {}, p.medio), h('span', {}, dinero(p.importe)))), v.pendiente ? h('div', {}, h('b', {}, 'A cuenta corriente'), h('b', {}, dinero(v.pendiente))) : null),
+    v.solo_registro ? h('p', { class: 'tenue' }, 'Solo registrada: no movió stock, caja ni cuentas corrientes.') : null,
     v.observaciones ? h('p', {}, 'Observaciones: ' + v.observaciones) : null,
     v.estado === 'ANULADA' ? h('p', { class: 'mal' }, 'Anulada por ' + v.anuladaPorNombre + '. Motivo: ' + v.anulacionMotivo) : null, pieRuno());
   const d = dialogo('Venta N.º ' + v.numero, armar(), [

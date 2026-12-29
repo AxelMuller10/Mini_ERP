@@ -172,6 +172,8 @@ function registrarGasto_(ctx, datos) {
 }
 
 function anularEgreso_(ctx, datos, tabla, refTipo) {
+  const fila = ctx.db.porId(tabla, datos.id);
+  if (tabla === 'Gastos' && fila && fila.refTipo === 'INGRESO') fallo_('Este gasto es parte de un ingreso de mercadería: se anula junto con el ingreso.');
   marcarAnulado_(ctx, tabla, datos, refTipo + '_ANULADO', tabla === 'Gastos' ? 'Gasto' : 'Retiro');
   revertirDinero_(ctx, refTipo, datos.id);
   return {};

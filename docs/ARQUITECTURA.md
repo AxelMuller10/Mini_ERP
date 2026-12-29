@@ -78,11 +78,12 @@ Para soporte completo: publicar `src/web` en un hosting estático (por ejemplo F
 - **Margen:** se informa solo sobre lo vendido con costo cargado, indicando cuánto quedó afuera. No se muestra ganancia neta.
 - **Códigos de barras:** uno a muchos por producto. Cada lectura suma cantidad × equivalencia de la presentación. Los internos son EAN-13 con prefijo 20, reservado para uso propio.
 - **Unidad o kg:** se elige al cargar. El precio, las promociones y el stock se calculan siempre en la unidad base; el peso por pieza sale de la ficha o se indica en el momento.
-- **Ingresos:** el stock sube solo por lo recibido. Flete y combustible se pagan y quedan registrados en el ingreso, pero no forman parte del costo de ningún producto: los cubre el margen. Costo final = (importe − descuento) ÷ cantidad en unidad base. El costo del producto pasa a ser el último, el promedio ponderado o no cambia (Configuración).
+- **Ingresos:** el stock sube solo por lo recibido. Flete y combustible no forman parte del costo de ningún producto: los cubre el margen. Figuran como gasto operativo vinculado al ingreso (`Gastos.refTipo = INGRESO`), sin movimiento de dinero propio, porque ya salieron con el pago del ingreso. Se anulan solo con él. Costo final = (importe − descuento) ÷ cantidad en unidad base. El costo del producto pasa a ser el último, el promedio ponderado o no cambia (Configuración).
 - **Anular un ingreso:** revierte stock, lotes, pagos y deuda. No vuelve atrás el costo del producto. Cerrar con faltantes no ajusta dinero.
 - **Vencimientos:** solo en los productos que lo activan. Sale primero lo que vence antes; si los lotes no alcanzan, el resto sale sin lote y no se frena la venta.
 - **Saldo insuficiente:** un egreso que deja un medio en negativo muestra disponible contra egreso y exige confirmar; queda en auditoría. Sin el permiso, se rechaza. Anular una venta no controla saldo.
 - **Aportes:** se dividen por porcentaje o importe exacto. Aportes y retiros van separados de los gastos.
+- **Importación de ventas:** un comprobante es una venta y entra entera o no entra. Se reconoce por sistema + tipo + punto de venta + número, o por su contenido si no hay número. Una venta importada y anulada suelta no reaparece; anular el lote entero sí permite reimportarlo. Manda el importe del archivo, no el precio de RUNO. El producto se busca por SKU, código de barras y alias, en ese orden; un nombre igual solo se sugiere. Un número o una fecha dudosos se rechazan, no se interpretan.
 - **Baja rotación:** se vendió en el período menos de la mitad de lo que queda en stock.
 
 ## Seguridad
@@ -95,8 +96,8 @@ Para soporte completo: publicar `src/web` en un hosting estático (por ejemplo F
 
 ## Módulos previstos
 
-El esquema crece agregando hojas o columnas al final, sin migrar datos.
+El esquema crece agregando hojas o columnas al final. Si la planilla ya existía, antes se respalda. Las columnas `comprobanteExternoId` a `sincError`, reservadas hasta la 2.0.1 y siempre vacías, quedaron reemplazadas por las de la 2.1.0; siguen en las planillas que ya las tenían.
 
 **Lectura de remitos y facturas con IA (no implementada).** Punto de entrada previsto: el módulo leería la foto y armaría un borrador con la misma forma que recibe `ingresos.confirmar`; una persona lo revisa en la pantalla de Ingresos y recién ahí se guarda. Falta elegir proveedor, costo por documento y dónde guardar la clave (propiedad del script, nunca en la página).
 
-**Facturación externa:** `Ventas` ya reserva identificador externo, sistema, estado, fecha y error de sincronización; hoy nada los usa. Para conectarla falta saber: condición fiscal y punto de venta, sistema elegido y documentación de su API, credenciales y ambiente de prueba, y cuál de los dos sistemas origina la venta.
+**Facturación ARCA:** ver [MIGRACION_ARCA.md](MIGRACION_ARCA.md). El único punto a reemplazar es `src/server/fiscalAdapter.js`, que hoy no se conecta a nada.

@@ -1,4 +1,4 @@
-# Estado: 2.0.1 (RUNO)
+# Estado: 2.1.0 (RUNO)
 
 La 0.3.0 está instalada en Google y su ingreso con una segunda cuenta funciona. **La versión 2 todavía no se probó completa en Google real:** falta la lista de INSTALACION.md, punto 7.
 
@@ -9,6 +9,7 @@ La 0.3.0 está instalada en Google y su ingreso con una segunda cuenta funciona.
 | Plataforma | Empresas, respaldos verificados, restauración y auditoría global. Solo Super Admin |
 | Acceso | Ingreso con Google, sesiones, tres roles y permisos por operador |
 | Ventas | Carga e historial en una pantalla, escaneo, unidad o kg, descuentos, promociones, combos, crédito, comprobante interno, anulación |
+| Importar ventas | CSV de cualquier facturador que detalle productos: columnas y formatos configurables y guardados por sistema, vista previa, alias con equivalencia, omisión de lo ya importado, solo registro, reporte, anulación del lote |
 | Ingresos | Carga y registro en una pantalla, escaneo, recepción parcial, gastos adicionales, pagos o deuda, anulación |
 | Proveedores | Ficha, cuenta, pagos y su anulación |
 | Inventarios | Existencias, indicadores, alertas editables con prueba previa, recuento, ajustes, movimientos, lotes y vencimientos |
@@ -22,12 +23,23 @@ La 0.3.0 está instalada en Google y su ingreso con una segunda cuenta funciona.
 - Prueba en Google real, incluidas la cámara, la impresión de etiquetas y el rendimiento.
 - Sugerencias de compra. Stock de seguridad y objetivo se cargan, pero nada los usa.
 - Lectura de remitos y facturas con IA: módulo posterior, sin código. Ver ARQUITECTURA.md.
-- Facturación externa: columnas reservadas, sin conexión.
+- Facturación ARCA: datos y adaptador preparados, sin conexión. Ver MIGRACION_ARCA.md.
+- Importar un archivo real de un facturador: se probó con ejemplos inventados de tres formatos.
 - Uso sin internet: ver ARQUITECTURA.md.
 
 ## Pruebas ejecutadas
 
-- `npm test`: 56 de 56.
+- `npm test`: 69 de 69. Los cinco puntos de la 2.1.0 están en `test/importador.test.js`:
+
+| Punto | Resultado |
+|---|---|
+| 1. Migración sobre una planilla con datos | Respaldo previo verificado. 0 filas borradas; cada celda anterior queda igual y en la misma columna. Repetirla no cambia nada ni crea otro respaldo. Si el respaldo falla, no se toca nada |
+| 2. Reimportar el mismo archivo | 0 ventas nuevas, con número de comprobante o sin él |
+| 3. Alias y unidades | Bulto × 12, pack × 6 por código de barras y kg llegan a stock en unidad base |
+| 4. Impacto y anulación | Stock, caja, cuenta corriente y auditoría con el lote; anularlo deja los saldos como antes y conserva las ventas |
+| 5. Permisos | Las 8 acciones de importación y las 2 fiscales rechazan en el servidor al operador sin autorización |
+
+- `npm run test:importar`: importación completa en Chrome, con archivo Latin-1, corte de red a mitad y vista de celular.
 - `npm run test:interfaz`: recorrido completo en Chrome a 1280 y 390 px, con cámara simulada, sin errores. Corrido con datos de demostración y con el catálogo real.
 - Los códigos generados (EAN-13, UPC-A, Code 128) se dibujaron y se volvieron a leer con el mismo lector que usa la aplicación.
 - Actualización desde la 0.3.0 con datos creados por esa versión: conserva todo, y repetir `instalar` no cambia nada. También se completa sola si se publica el código sin ejecutar `instalar`.
@@ -42,6 +54,10 @@ La 0.3.0 está instalada en Google y su ingreso con una segunda cuenta funciona.
 - Las comisiones de tarjeta se cargan como gasto.
 - Un recuento que aumenta stock no crea lote.
 - La exportación llega a 5.000 filas por lista.
+- La importación acepta hasta 1.000 filas por archivo, y necesita un renglón por producto: un listado de comprobantes con solo el total no alcanza.
+- Las notas de crédito y las cantidades negativas se informan como error; no se importan.
+- El costo de una venta importada es el del producto al momento de importar.
+- Una venta cargada a mano en RUNO y también presente en el CSV entra dos veces: RUNO no puede saber que es la misma.
 
 ## Supuestos
 
@@ -55,6 +71,10 @@ La 0.3.0 está instalada en Google y su ingreso con una segunda cuenta funciona.
 | El costo del producto pasa a ser el de la última compra | Configuración |
 | El operador puede vincular códigos, pero no ve ingresos ni costos | Usuarios |
 | Aviso de vencimiento: 30 días | Configuración |
+| Las ventas importadas llevan en stock y caja la fecha del comprobante, no la de importación | `aplicarImportacion_` en `Importador.js` |
+| Los importes del CSV son finales, con IVA | Elegir la columna que lo incluya |
+| Las ventas "solo registro" suman en historial y KPIs | `Importador.js` |
+| El flete de los ingresos anteriores a la 2.1.0 no se pasa a Gastos | Cargarlo como gasto si hace falta |
 | La semana empieza el lunes | `Finanzas.js` |
 | La sesión dura 12 horas | `Autenticacion.js` |
 | Los descuentos los autoriza quien registra la venta | Pendiente: autorización de un tercero |

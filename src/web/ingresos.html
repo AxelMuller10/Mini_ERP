@@ -154,7 +154,7 @@ async function cargarIngreso(main) {
     h('div', { class: 'columna' }, h('section', { class: 'panel' }, h('h2', { class: 'paso' }, '1. Proveedor'), datos.el),
       h('section', { class: 'panel' }, h('h2', { class: 'paso' }, '2. Productos'), h('div', { class: 'buscar' }, buscador, bEscanear), resultados)),
     h('section', { class: 'panel' }, h('h2', { class: 'paso' }, '3. Detalle y pago'), cajaLineas,
-      h('div', { class: 'seccion' }, h('h2', {}, 'Gastos adicionales'), h('p', { class: 'tenue chico' }, 'Flete o combustible de esta compra. Se pagan y quedan registrados acá, pero no cambian el costo de los productos. No los repitas en Gastos.'), cajaAdic, botonera('Agregar gasto', sumarAdicional, 'simple')),
+      h('div', { class: 'seccion' }, h('h2', {}, 'Gastos adicionales'), h('p', { class: 'tenue chico' }, 'Flete o combustible de esta compra. Se pagan con esta compra y figuran solos en Gastos, sin salir dos veces de la caja. No cambian el costo de los productos.'), cajaAdic, botonera('Agregar gasto', sumarAdicional, 'simple')),
       h('details', {}, h('summary', {}, 'Descuento y observaciones'), h('label', { class: 'campo' }, h('span', {}, 'Descuento del proveedor ($)'), descuento), h('label', { class: 'campo', style: 'margin-top:.6rem' }, h('span', {}, 'Observaciones'), obs)),
       h('div', { class: 'seccion' }, h('h2', {}, 'Pagos'), pagos.el, botonera('Agregar otro medio', () => pagos.otro(calcular().total), 'simple'), botonera('Dejar todo a deber', () => pagos.vaciar(), 'simple')),
       totales, boton)));

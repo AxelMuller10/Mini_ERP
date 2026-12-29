@@ -368,10 +368,10 @@ function vistaCaja(main) {
 
 function vistaGastos(main) {
   const l = listado('gastos.listar', FILTRO_FECHAS, (r) => [h('p', { class: 'tenue' }, 'Total vigente: ' + dinero(r.suma)),
-    tabla([{ t: 'Concepto', v: (g) => g.concepto }, { t: 'Fecha', v: (g) => fecha(g.fecha) }, { t: 'Categoría', v: (g) => g.categoria }, { t: 'Medio', v: (g) => g.medio }, { t: 'Usuario', v: (g) => g.usuario }, { t: 'Importe', der: true, v: (g) => dinero(g.importe) },
-      { t: '', v: (g) => (g.estado === 'CONFIRMADO' ? botonera('Anular', () => pedirAnulacion('el gasto ' + g.concepto, 'gastos.anular', g.gastoId, () => l.cargar(r.pagina)), 'simple mal') : h('span', { class: 'marca mal' }, 'Anulado')) }], r.filas, { clase: (g) => (g.estado === 'ANULADO' ? 'tachado' : ''), vacio: 'No hay gastos registrados.' })], 'Gastos');
+    tabla([{ t: 'Concepto', v: (g) => g.concepto }, { t: 'Fecha', v: (g) => fecha(g.fecha) }, { t: 'Categoría', v: (g) => g.categoria }, { t: 'Medio', v: (g) => (g.refTipo === 'INGRESO' ? 'Con el ingreso' : g.medio) }, { t: 'Usuario', v: (g) => g.usuario }, { t: 'Importe', der: true, v: (g) => dinero(g.importe) },
+      { t: '', v: (g) => (g.estado === 'CONFIRMADO' && g.refTipo === 'INGRESO' ? h('span', { class: 'tenue chico' }, 'Se anula con el ingreso') : g.estado === 'CONFIRMADO' ? botonera('Anular', () => pedirAnulacion('el gasto ' + g.concepto, 'gastos.anular', g.gastoId, () => l.cargar(r.pagina)), 'simple mal') : h('span', { class: 'marca mal' }, 'Anulado')) }], r.filas, { clase: (g) => (g.estado === 'ANULADO' ? 'tachado' : ''), vacio: 'No hay gastos registrados.' })], 'Gastos');
   main.replaceChildren(encabezado('Gastos', botonera('Registrar gasto', () => dialogoGuardar('Registrar gasto', [{ k: 'concepto', t: 'Concepto', obligatorio: true, ancho: true }, { k: 'categoriaId', t: 'Categoría', tipo: 'select', opciones: activos('categoriasGasto') }, { k: 'importe', t: 'Importe', tipo: 'numero', obligatorio: true }, { k: 'medioId', t: 'Medio de pago', tipo: 'select', opciones: activos('mediosPago') }, { k: 'fecha', t: 'Fecha', tipo: 'fecha', ayuda: 'Vacía = hoy' }, { k: 'observaciones', t: 'Observaciones', tipo: 'area' }], {}, 'gastos.registrar', (v) => v, (v) => 'Gasto ' + v.concepto, () => l.cargar(),
-    h('p', { class: 'tenue chico' }, 'No cargues acá compras de mercadería: van en Ingresos, porque son costo de productos.')), 'principal')), l.el);
+    h('p', { class: 'tenue chico' }, 'No cargues acá compras de mercadería: van en Ingresos, porque son costo de productos. El flete de una compra también se carga ahí y aparece solo en esta lista.')), 'principal')), l.el);
 }
 
 function vistaSocios(main) {
@@ -454,7 +454,9 @@ function vistaConfiguracion(main) {
     c[clave].forEach(sumar);
     return seccion(titulo, clave, [caja, botonera('Agregar', () => sumar({}), 'simple')], () => filas.filter((f) => f.x.id || f.n.value.trim()).map((f) => ({ id: f.x.id || null, nombre: f.n.value.trim(), activo: f.a.checked })));
   });
-  main.replaceChildren(encabezado('Configuración'), seccion('Empresa', 'empresa', fe.el, () => fe.leer()), seccion('Identidad visual', 'marca', [fm.el, h('div', { class: 'seccion' }, h('label', { class: 'campo' }, h('span', {}, 'Logo'), archivo), vista)], () => ({ ...fm.leer(), logo })), seccion('Ventas', 'ventas', fv.el, () => fv.leer()), seccion('Inventario', 'inventario', fi.el, () => fi.leer()), seccion('Ingresos', 'compras', fc.el, () => fc.leer()), ...listas);
+  const fiscal = h('div', {});
+  main.replaceChildren(encabezado('Configuración'), seccion('Empresa', 'empresa', fe.el, () => fe.leer()), seccion('Identidad visual', 'marca', [fm.el, h('div', { class: 'seccion' }, h('label', { class: 'campo' }, h('span', {}, 'Logo'), archivo), vista)], () => ({ ...fm.leer(), logo })), seccion('Ventas', 'ventas', fv.el, () => fv.leer()), seccion('Inventario', 'inventario', fi.el, () => fi.leer()), seccion('Ingresos', 'compras', fc.el, () => fc.leer()), fiscal, ...listas);
+  panelFiscal(fiscal).catch((e) => fiscal.replaceChildren(errorCarga(e, () => ir('configuracion'))));
 }
 
 /** Achica el logo para que entre en una celda (máx. 40.000 caracteres). */
