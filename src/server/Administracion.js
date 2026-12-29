@@ -313,8 +313,11 @@ function validarConfig_(clave, v, antes) {
   }
   if (clave === 'compras') {
     objeto_(v, 'Ingresos');
+    const base = configInicial_('').compras;
     return {
-      actualizarCosto: uno_(v.actualizarCosto, ['ULTIMO', 'PROMEDIO', 'NO'], 'Costo del producto')
+      actualizarCosto: uno_(v.actualizarCosto, ['ULTIMO', 'PROMEDIO', 'NO'], 'Costo del producto'),
+      pedidoIntroduccion: texto_(v.pedidoIntroduccion, 'Introducción de los pedidos', { max: 1000 }) || base.pedidoIntroduccion,
+      pedidoCierre: texto_(v.pedidoCierre, 'Cierre de los pedidos', { max: 1000 }) || base.pedidoCierre
     };
   }
   // Listas: los elementos usados en el historial no se borran, se desactivan.

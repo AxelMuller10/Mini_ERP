@@ -61,6 +61,10 @@ textarea { min-height: 76px; resize: vertical; }
 input[aria-invalid=true] { border-color: var(--mal); background: var(--mal-fondo); }
 input[type=checkbox] { flex: none; width: 19px; height: 19px; accent-color: var(--marca); }
 input[type=color] { width: 70px; height: 42px; padding: 2px; border: 1px solid #b6bbb4; border-radius: 6px; background: #fff; }
+.destinos { max-height: 320px; overflow: auto; }
+.destino { align-items: center; }
+.destino[hidden] { display: none; }
+.destino select { width: auto; min-width: 130px; }
 .casilla { display: flex; gap: .5rem; align-items: center; padding: .35rem 0; cursor: pointer; }
 .grilla { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: .8rem; }
 .grilla .ancho { grid-column: 1 / -1; }
@@ -1586,6 +1590,132 @@ async function verProveedor(proveedorId, pagina = 1) {
 }
 </script>
   <script>
+/* Pedidos a proveedores. Se arman acá; ninguno sale sin que un dueño lo revise y lo confirme. */
+const CANAL_PEDIDO = { EMAIL: 'Correo', WHATSAPP: 'WhatsApp' };
+const ESTADO_PEDIDO = { PENDIENTE: ['Falta confirmar', 'ojo'], CONFIRMADO: ['Confirmado, falta enviarlo', 'ojo'], ENVIANDO: ['Envío sin verificar', 'mal'], ERROR: ['No se pudo enviar', 'mal'], ENVIADO: ['Enviado', 'bien'], DESCARTADO: ['Descartado', ''] };
+const marcaPedido = (s) => h('span', { class: 'marca ' + ESTADO_PEDIDO[s][1] }, ESTADO_PEDIDO[s][0]);
+const RETIRO_PEDIDO = [{ id: '', nombre: 'No mencionarlo' }, { id: 'AVISAR', nombre: 'Avisar cuándo pasamos a buscarlo' }, { id: 'CONSULTAR', nombre: 'Consultar cuándo podemos ir' }];
+
+async function vistaPedidos(main) {
+  const l = listado('pedidos.listar', [...FILTRO_FECHAS, { k: 'q', t: 'Número o proveedor' }, { k: 'estado', t: 'Estado', tipo: 'select', vacio: 'Todos', opciones: [{ id: 'ABIERTOS', nombre: 'Sin terminar' }, ...Object.entries(ESTADO_PEDIDO).map(([id, [nombre]]) => ({ id, nombre }))] }], (r) =>
+    tabla([{ t: 'Pedido', v: (p) => 'N.º ' + p.numero }, { t: 'Fecha', v: (p) => fecha(p.fecha) }, { t: 'Proveedor', v: (p) => p.proveedorNombre }, { t: 'Canal', v: (p) => CANAL_PEDIDO[p.canal] }, { t: 'Armó', v: (p) => p.usuarioNombre }, { t: 'Confirmó', v: (p) => p.confirmadoPorNombre || '' }, { t: 'Estado', v: (p) => marcaPedido(p.estado) }],
+      r.filas, { clic: (p) => verPedido(p.pedidoId, () => l.cargar(r.pagina)), vacio: 'No hay pedidos con esos filtros.' }), 'Pedidos');
+  main.replaceChildren(encabezado('Pedidos a proveedores', botonera('Nuevo pedido', () => ir('pedidoNuevo'), 'principal')),
+    h('p', { class: 'tenue' }, 'Un pedido no cambia el stock ni la deuda: cuando llega la mercadería se registra en Ingresos. ' + (puede('pedidos.confirmar') ? 'Nada se envía hasta que lo confirmes, uno por uno.' : 'El dueño lo revisa y lo confirma antes de que salga.')), l.el);
+}
+
+let pedidoAEditar = null;
+async function vistaPedidoNuevo(main) {
+  const previo = pedidoAEditar; pedidoAEditar = null;
+  const [cat, base] = await Promise.all([catalogo(true), llamar('pedidos.preparar')]);
+  const lineas = [];
+  if (previo) previo.lineas.forEach((d) => { const p = cat.productos.find((x) => x.productoId === d.productoId && x.estado === 'ACTIVO'); if (p) lineas.push({ p, presentacionId: d.presentacionId, cantidad: d.cantidad, peso: d.presentacionId === 'alt' ? (p.unidadBase === 'kg' ? d.factor : redondear(1 / d.factor, 3)) : null }); });
+
+  const elegidos = base.proveedores.map((p) => {
+    const marcado = !!previo && previo.pedido.proveedorId === p.proveedorId;
+    const canal = h('select', { 'aria-label': 'Canal para ' + p.nombre }, p.conCorreo ? h('option', { value: 'EMAIL' }, 'Correo') : null, p.conWhatsapp ? h('option', { value: 'WHATSAPP' }, 'WhatsApp') : null);
+    if (marcado && [...canal.options].some((o) => o.value === previo.pedido.canal)) canal.value = previo.pedido.canal;
+    const sin = !p.conCorreo && !p.conWhatsapp;
+    const c = h('input', { type: previo ? 'radio' : 'checkbox', name: 'proveedor', checked: marcado && !sin, disabled: sin });
+    return { p, c, canal, el: h('div', { class: 'fila destino' }, h('label', { class: 'casilla crece' }, c, h('span', {}, p.nombre)), sin ? h('span', { class: 'tenue chico' }, p.telefonoIlegible ? 'El teléfono necesita característica, sin 0 ni 15' : 'Sin correo ni teléfono cargados') : canal) };
+  });
+  const filtro = h('input', { type: 'search', placeholder: 'Buscar proveedor', 'aria-label': 'Buscar proveedor', autocomplete: 'off' });
+  filtro.addEventListener('input', () => elegidos.forEach((x) => { x.el.hidden = !x.c.checked && !normal(x.p.nombre).includes(normal(filtro.value)); }));
+
+  const buscador = h('input', { type: 'search', placeholder: 'Nombre, SKU, marca o código de barras', 'aria-label': 'Buscar producto', autocomplete: 'off' });
+  const reponer = h('input', { type: 'checkbox' });
+  const resultados = h('div', { class: 'resultados' }), caja = h('div', {});
+  const buscar = () => {
+    const partes = normal(buscador.value).split(/\s+/).filter(Boolean);
+    const l = cat.productos.filter((p) => p.estado === 'ACTIVO' && (!reponer.checked || p.situacion !== 'NORMAL') && partes.every((x) => normal([p.nombre, p.sku, p.marca, ...p.codigos.map((c) => c.codigo)].join(' ')).includes(x)));
+    resultados.replaceChildren(...l.slice(0, 40).map((p) => h('button', { type: 'button', onclick: () => sumar(p) }, h('b', {}, p.nombre), h('span', { class: 'chico tenue' }, 'Stock ' + numero(p.stock)), h('span', { class: 'tenue chico' }, [p.marca, p.sku].filter(Boolean).join(' · ')))),
+      l.length > 40 ? h('p', { class: 'tenue chico' }, 'Hay ' + (l.length - 40) + ' más: afiná la búsqueda.') : '', l.length ? '' : h('div', { class: 'vacio' }, 'Ningún producto coincide.'));
+  };
+  buscador.addEventListener('input', buscar); reponer.addEventListener('change', buscar);
+  const sumar = (p) => { const l = lineas.find((x) => x.p === p); if (l) l.cantidad = redondear((l.cantidad || 0) + 1, 3); else lineas.push({ p, presentacionId: null, cantidad: 1, peso: null }); pintar(); };
+  function pintar() {
+    caja.replaceChildren(...(lineas.length ? lineas.map((l) => {
+      const { pres, campoPeso } = selectorUnidad(l, false, () => {});
+      const cant = h('input', { inputmode: 'decimal', autocomplete: 'off', value: escribirNumero(l.cantidad), 'aria-label': 'Cantidad de ' + l.p.nombre });
+      cant.addEventListener('input', () => { l.cantidad = leerNumero(cant.value); }); cant.addEventListener('blur', () => normalizarCampo(cant));
+      return h('div', { class: 'linea' }, h('div', { class: 'arriba' }, h('b', {}, describirProducto(l.p)), h('button', { class: 'boton simple mal', type: 'button', style: 'margin-left:auto;min-height:32px;padding-block:0', onclick: () => { lineas.splice(lineas.indexOf(l), 1); pintar(); } }, 'Quitar')),
+        h('div', { class: 'tres' }, h('label', { class: 'campo' }, h('span', {}, 'Cantidad'), cant), h('label', { class: 'campo' }, h('span', {}, 'Unidad'), pres)), campoPeso);
+    }) : [h('div', { class: 'vacio' }, 'Buscá un producto y tocalo.')]));
+  }
+
+  const x = previo ? previo.pedido : {};
+  const textos = formulario([{ k: 'introduccion', t: 'Introducción', tipo: 'area', ayuda: '{proveedor} y {empresa} se completan solos.' }, { k: 'modo', t: 'Retiro del pedido', tipo: 'select', opciones: RETIRO_PEDIDO }, { k: 'dia', t: 'Día', tipo: 'fecha' }, { k: 'retiro', t: 'Texto sobre el retiro', tipo: 'area', ayuda: 'Se puede cambiar. Vacío = no se menciona.' }, { k: 'cierre', t: 'Cierre', tipo: 'area' }],
+    { introduccion: x.introduccion || base.textos.introduccion, retiro: x.retiro || '', cierre: x.cierre || base.textos.cierre });
+  const { modo, dia, retiro } = textos.controles;
+  const verDia = () => { dia.i.closest('label').hidden = modo.i.value !== 'AVISAR'; };
+  const proponer = () => { verDia(); retiro.i.value = modo.i.value === 'AVISAR' ? 'Pasaríamos a buscar el pedido el ' + (dia.i.value ? fecha(dia.i.value) : '…') + '.' : modo.i.value === 'CONSULTAR' ? '¿Qué día y en qué horario podríamos pasar a buscarlo?' : ''; };
+  modo.i.addEventListener('change', proponer); dia.i.addEventListener('change', proponer); verDia();
+
+  const b = botonera(previo ? 'Guardar cambios' : 'Preparar pedido', null, 'principal');
+  b.onclick = () => ocupar(b, async () => {
+    const destinos = elegidos.filter((e) => e.c.checked).map((e) => ({ proveedorId: e.p.proveedorId, canal: e.canal.value }));
+    if (!destinos.length) throw new ErrorCampo('Elegí al menos un proveedor.');
+    if (!lineas.length) throw new ErrorCampo('Agregá al menos un producto.');
+    const mala = lineas.find((l) => !(l.cantidad > 0) || Number.isNaN(l.peso));
+    if (mala) throw new ErrorCampo('Revisá la cantidad de ' + mala.p.nombre + '.');
+    const v = textos.leer();
+    if ((v.retiro || '').includes('…')) throw new ErrorCampo('Completá el día de retiro o cambiá ese texto.');
+    const r = await escribir('pedidos.guardar', { pedidoId: previo ? x.pedidoId : null, version: previo ? x.version : null, destinos, introduccion: v.introduccion, retiro: v.retiro, cierre: v.cierre,
+      items: lineas.map((l) => ({ productoId: l.p.productoId, presentacionId: l.presentacionId, pesoUnidad: l.peso, cantidad: l.cantidad })) }, previo ? 'Cambios del pedido N.º ' + x.numero : destinos.length === 1 ? 'Pedido a proveedor' : destinos.length + ' pedidos a proveedores');
+    avisar(puede('pedidos.confirmar') ? 'Todavía no se envió nada: revisá y confirmá cada pedido.' : 'Quedó pendiente de que el dueño lo confirme.');
+    await ir('pedidos');
+    if (r.pedidos.length === 1) verPedido(r.pedidos[0].pedidoId, () => ir('pedidos'));
+  });
+
+  main.replaceChildren(encabezado(previo ? 'Editar pedido N.º ' + x.numero : 'Nuevo pedido', botonera('Volver', () => ir('pedidos'))), h('div', { class: 'venta' },
+    h('div', { class: 'columna' }, h('section', { class: 'panel' }, h('h2', { class: 'paso' }, '1. Proveedores'), h('p', { class: 'tenue chico' }, previo ? 'Este pedido va a un solo proveedor.' : 'Elegí a quiénes y por qué medio. Cada uno recibe su propio pedido con estos productos, sin ver a los demás.'),
+      base.proveedores.length > 6 ? filtro : null, elegidos.length ? h('div', { class: 'destinos' }, elegidos.map((e) => e.el)) : h('div', { class: 'vacio' }, 'Primero cargá proveedores con su correo o teléfono.')),
+    h('section', { class: 'panel' }, h('h2', { class: 'paso' }, '2. Productos'), h('div', { class: 'buscar' }, buscador), h('label', { class: 'casilla' }, reponer, h('span', {}, 'Solo los que hay que reponer')), resultados)),
+    h('section', { class: 'panel' }, h('h2', { class: 'paso' }, '3. Detalle y mensaje'), caja, h('div', { class: 'seccion' }, textos.el), h('div', { style: 'margin-top:.8rem' }, b))));
+  buscar(); pintar();
+}
+
+async function copiarTexto(area) {
+  try { await navigator.clipboard.writeText(area.value); } catch (e) { area.focus(); area.select(); if (!document.execCommand('copy')) throw new ErrorCampo('El navegador no dejó copiar: seleccioná el texto a mano.'); }
+  avisar('Mensaje copiado.');
+}
+
+async function verPedido(pedidoId, luego) {
+  let r;
+  try { r = await llamar('pedidos.detalle', { pedidoId }); } catch (e) { return avisar(e.message, true); }
+  const p = r.pedido, v = r.envio, correo = p.canal === 'EMAIL', dueno = puede('pedidos.confirmar');
+  const abierto = ['PENDIENTE', 'ERROR'].includes(p.estado);
+  const id = { pedidoId, version: p.version };
+  const que = 'pedido N.º ' + p.numero + ' a ' + p.proveedorNombre;
+  const area = h('textarea', { readonly: true, 'aria-label': 'Mensaje', rows: 12, style: 'width:100%' }); area.value = v.mensaje;
+  const hacer = (texto, accion, datos, descripcion, clase, antes) => {
+    const b = botonera(texto, null, clase);
+    b.onclick = () => ocupar(b, async () => {
+      if (antes && !(await antes())) return;
+      let x;
+      try { x = await escribir(accion, { ...id, ...datos }, descripcion); } catch (e) { d.close(); luego(); throw e; }
+      d.close(); luego();
+      if (x.error) avisar(x.error, true); else if (x.estado === 'ENVIADO') avisar('Enviado: ' + que + '.');
+      if (x.estado === 'CONFIRMADO') verPedido(pedidoId, luego);
+    });
+    return b;
+  };
+  const contenido = { destino: v.destino, mensaje: v.mensaje };
+  const acciones = [
+    !['ENVIADO', 'DESCARTADO'].includes(p.estado) && (dueno || p.estado === 'PENDIENTE') ? hacer('Descartar', 'pedidos.descartar', {}, 'Descartar ' + que, 'simple mal', () => confirmar('Descartar pedido', 'El ' + que + ' queda registrado como descartado.' + (p.estado === 'ENVIANDO' ? ' Si el correo llegó a salir, esto no lo cancela.' : ' No se envía.'), 'Descartar')) : null,
+    abierto ? botonera('Editar', () => { d.close(); pedidoAEditar = r; ir('pedidoNuevo'); }) : null,
+    abierto && dueno && v.destino ? (correo ? hacer('Confirmar y enviar correo', 'pedidos.confirmar', contenido, 'Enviar ' + que, 'principal', () => confirmar('Enviar correo', 'Se envía ahora a ' + v.destino + '. No se puede deshacer.', 'Enviar'))
+      : hacer('Confirmar para WhatsApp', 'pedidos.confirmar', contenido, 'Confirmar ' + que, 'principal')) : null,
+    p.estado === 'ENVIANDO' && dueno ? hacer('Enviar de nuevo', 'pedidos.confirmar', { ...contenido, reintentar: true }, 'Reenviar ' + que, null, () => confirmar('Enviar de nuevo', 'Si el primer correo salió, el proveedor va a recibir dos.', 'Enviar de nuevo')) : null,
+    ['CONFIRMADO', 'ENVIANDO'].includes(p.estado) && dueno ? hacer('Ya lo envié', 'pedidos.marcarEnviado', {}, 'Marcar enviado el ' + que) : null,
+    r.enlace ? h('a', { class: 'boton principal', href: r.enlace, target: '_blank', rel: 'noopener noreferrer' }, 'Abrir WhatsApp') : null].filter(Boolean);
+  const nota = !v.destino ? 'Al proveedor le falta ' + (correo ? 'el correo' : 'un teléfono válido') + ', o está inactivo. Corregilo en Proveedores.' : p.estado === 'ENVIANDO' ? 'El envío se cortó y no se sabe si el correo salió. Consultá con el proveedor o mirá los enviados de la cuenta de Google que publicó RUNO.'
+    : p.estado === 'CONFIRMADO' ? 'Abrí WhatsApp, tocá enviar en el chat y después marcá "Ya lo envié". RUNO no puede saber si se mandó.' : p.error ? p.error : abierto && !dueno ? 'Falta que el dueño lo confirme.' : null;
+  const d = dialogo('Pedido N.º ' + p.numero, [h('p', {}, marcaPedido(p.estado), ' ' + CANAL_PEDIDO[p.canal] + ' a ', h('b', {}, p.proveedorNombre), v.destino ? ' (' + (correo ? '' : '+') + v.destino + ')' : '', h('br'), h('span', { class: 'tenue chico' }, 'Armó: ' + p.usuarioNombre + (p.confirmadoPorNombre ? ' · Confirmó: ' + p.confirmadoPorNombre : ''))),
+    nota ? h('div', { class: 'aviso' }, h('span', {}, nota)) : null, correo ? h('p', { class: 'chico' }, h('b', {}, 'Asunto: '), v.asunto, h('br'), h('b', {}, 'Las respuestas llegan a: '), r.respuestasA || 'la cuenta de Google que publicó RUNO. Para cambiarlo, cargá el correo de la empresa en Configuración.') : null, area, botonera('Copiar mensaje', () => copiarTexto(area).catch((e) => avisar(e.message, true)), 'simple')], acciones);
+}
+</script>
+  <script>
 /* Inventarios: existencias, alertas y vencimientos. */
 async function vistaInventarios(main) {
   const cat = await catalogo(true);
@@ -1852,6 +1982,7 @@ async function vistaInicio(main) {
     vista && VISTAS[vista] && puedeVer(vista) ? h('button', { class: 'boton simple chico', type: 'button', style: 'min-height:30px;padding:0', onclick: () => ir(vista) }, 'Ver detalle') : null);
   const comparar = (x, que) => (x.anterior ? (x.actual >= x.anterior ? '+' : '−') + numero(Math.abs(Math.round(((x.actual - x.anterior) / x.anterior) * 100))) + ' % contra ' + que : 'Sin ventas ' + que.replace(/^el |^la /, 'en el ').replace('en el semana', 'en la semana'));
   const n = [];
+  if (r.pedidosAbiertos) n.push(h('div', { class: 'aviso' }, h('span', {}, r.pedidosAbiertos === 1 ? 'Hay un pedido a proveedor sin terminar.' : 'Hay ' + r.pedidosAbiertos + ' pedidos a proveedores sin terminar.'), botonera('Revisar', () => ir('pedidos'))));
   if (r.stock && !r.stock.productos && puede('productos.editar')) {
     n.push(h('section', { class: 'panel' }, h('h2', {}, 'Para empezar'), h('ol', {}, h('li', {}, 'Revisá medios de pago, socios y categorías en Configuración.'), h('li', {}, 'Cargá o importá los productos con sus precios.'), h('li', {}, 'Registrá el recuento físico inicial en Inventarios.')), botonera('Ir a Productos', () => ir('productos'), 'principal')));
   }
@@ -2286,7 +2417,7 @@ function vistaConfiguracion(main) {
   archivo.addEventListener('change', async () => { try { logo = await reducirImagen(archivo.files[0]); pintarLogo(); } catch (e) { avisar('No se pudo leer la imagen.', true); } });
   const fv = formulario([{ k: 'descuentoMaxPorc', t: 'Descuento máximo sin permiso especial (%)', tipo: 'numero', obligatorio: true, ayuda: 'Suma del descuento por producto y el global. Con 0, solo descuenta quien tenga el permiso. Las promociones no cuentan.' }, { k: 'globalSobrePromociones', t: 'El descuento global también alcanza a promociones, combos y precios especiales', tipo: 'casilla' }], c.ventas);
   const fi = formulario([{ k: 'umbralGeneral', t: 'Umbral general de stock bajo', tipo: 'numero', ayuda: 'Para productos contados sin umbral propio. Vacío = sin aviso.' }, { k: 'diasVencimiento', t: 'Días de aviso de vencimiento', tipo: 'numero', obligatorio: true }], c.inventario);
-  const fc = formulario([{ k: 'actualizarCosto', t: 'Al recibir mercadería, el costo del producto pasa a ser', tipo: 'select', opciones: [{ id: 'ULTIMO', nombre: 'El de la última compra' }, { id: 'PROMEDIO', nombre: 'El promedio con el stock que había' }, { id: 'NO', nombre: 'No se actualiza' }] }], c.compras);
+  const fc = formulario([{ k: 'actualizarCosto', t: 'Al recibir mercadería, el costo del producto pasa a ser', tipo: 'select', opciones: [{ id: 'ULTIMO', nombre: 'El de la última compra' }, { id: 'PROMEDIO', nombre: 'El promedio con el stock que había' }, { id: 'NO', nombre: 'No se actualiza' }] }, { k: 'pedidoIntroduccion', t: 'Pedidos a proveedores: introducción', tipo: 'area', ayuda: '{proveedor} y {empresa} se completan solos. Vacío = texto de fábrica.' }, { k: 'pedidoCierre', t: 'Pedidos a proveedores: cierre', tipo: 'area' }], c.compras);
   const listas = [['mediosPago', 'Medios de pago'], ['socios', 'Socios'], ['categoriasGasto', 'Categorías de gasto'], ['canales', 'Canales de venta'], ['unidades', 'Unidades base']].map(([clave, titulo]) => {
     const filas = [];
     const caja = h('div', {});
@@ -2295,7 +2426,7 @@ function vistaConfiguracion(main) {
     return seccion(titulo, clave, [caja, botonera('Agregar', () => sumar({}), 'simple')], () => filas.filter((f) => f.x.id || f.n.value.trim()).map((f) => ({ id: f.x.id || null, nombre: f.n.value.trim(), activo: f.a.checked })));
   });
   const fiscal = h('div', {});
-  main.replaceChildren(encabezado('Configuración'), seccion('Empresa', 'empresa', fe.el, () => fe.leer()), seccion('Identidad visual', 'marca', [fm.el, h('div', { class: 'seccion' }, h('label', { class: 'campo' }, h('span', {}, 'Logo'), archivo), vista)], () => ({ ...fm.leer(), logo })), seccion('Ventas', 'ventas', fv.el, () => fv.leer()), seccion('Inventario', 'inventario', fi.el, () => fi.leer()), seccion('Ingresos', 'compras', fc.el, () => fc.leer()), fiscal, ...listas);
+  main.replaceChildren(encabezado('Configuración'), seccion('Empresa', 'empresa', fe.el, () => fe.leer()), seccion('Identidad visual', 'marca', [fm.el, h('div', { class: 'seccion' }, h('label', { class: 'campo' }, h('span', {}, 'Logo'), archivo), vista)], () => ({ ...fm.leer(), logo })), seccion('Ventas', 'ventas', fv.el, () => fv.leer()), seccion('Inventario', 'inventario', fi.el, () => fi.leer()), seccion('Compras', 'compras', fc.el, () => fc.leer()), fiscal, ...listas);
   panelFiscal(fiscal).catch((e) => fiscal.replaceChildren(errorCarga(e, () => ir('configuracion'))));
 }
 
@@ -2350,6 +2481,7 @@ const VISTAS = {
   inicio: { t: 'Inicio', fn: vistaInicio },
   ventas: { t: 'Ventas', alguno: ['ventas.ver', 'ventas.crear', 'ventas.importar'], fn: vistaVentas },
   ingresos: { t: 'Ingresos', permiso: ['ingresos.ver'], fn: vistaIngresos },
+  pedidos: { t: 'Pedidos', permiso: ['pedidos.crear', 'productos.ver'], fn: vistaPedidos },
   inventarios: { t: 'Inventarios', permiso: ['productos.ver'], fn: vistaInventarios },
   productos: { t: 'Productos', permiso: ['productos.ver'], fn: vistaProductos },
   clientes: { t: 'Clientes', permiso: ['clientes.ver'], fn: vistaClientes },
@@ -2363,6 +2495,7 @@ const VISTAS = {
   plataforma: { t: 'Plataforma', plataforma: true, fn: vistaPlataforma },
   auditoria: { t: 'Auditoría', plataforma: true, fn: vistaAuditoria },
   promociones: { oculta: true, padre: 'productos', permiso: ['promociones.editar', 'productos.ver'], fn: vistaPromociones },
+  pedidoNuevo: { oculta: true, padre: 'pedidos', permiso: ['pedidos.crear', 'productos.ver'], fn: vistaPedidoNuevo },
   importar: { oculta: true, padre: 'productos', permiso: ['productos.editar'], fn: vistaImportar },
   etiquetas: { oculta: true, padre: 'productos', permiso: ['productos.ver', 'codigos.vincular'], fn: vistaEtiquetas },
   importarVentas: { oculta: true, padre: 'ventas', permiso: ['ventas.importar'], fn: vistaImportarVentas },

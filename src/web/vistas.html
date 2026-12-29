@@ -23,6 +23,7 @@ async function vistaInicio(main) {
     vista && VISTAS[vista] && puedeVer(vista) ? h('button', { class: 'boton simple chico', type: 'button', style: 'min-height:30px;padding:0', onclick: () => ir(vista) }, 'Ver detalle') : null);
   const comparar = (x, que) => (x.anterior ? (x.actual >= x.anterior ? '+' : '−') + numero(Math.abs(Math.round(((x.actual - x.anterior) / x.anterior) * 100))) + ' % contra ' + que : 'Sin ventas ' + que.replace(/^el |^la /, 'en el ').replace('en el semana', 'en la semana'));
   const n = [];
+  if (r.pedidosAbiertos) n.push(h('div', { class: 'aviso' }, h('span', {}, r.pedidosAbiertos === 1 ? 'Hay un pedido a proveedor sin terminar.' : 'Hay ' + r.pedidosAbiertos + ' pedidos a proveedores sin terminar.'), botonera('Revisar', () => ir('pedidos'))));
   if (r.stock && !r.stock.productos && puede('productos.editar')) {
     n.push(h('section', { class: 'panel' }, h('h2', {}, 'Para empezar'), h('ol', {}, h('li', {}, 'Revisá medios de pago, socios y categorías en Configuración.'), h('li', {}, 'Cargá o importá los productos con sus precios.'), h('li', {}, 'Registrá el recuento físico inicial en Inventarios.')), botonera('Ir a Productos', () => ir('productos'), 'principal')));
   }
@@ -457,7 +458,7 @@ function vistaConfiguracion(main) {
   archivo.addEventListener('change', async () => { try { logo = await reducirImagen(archivo.files[0]); pintarLogo(); } catch (e) { avisar('No se pudo leer la imagen.', true); } });
   const fv = formulario([{ k: 'descuentoMaxPorc', t: 'Descuento máximo sin permiso especial (%)', tipo: 'numero', obligatorio: true, ayuda: 'Suma del descuento por producto y el global. Con 0, solo descuenta quien tenga el permiso. Las promociones no cuentan.' }, { k: 'globalSobrePromociones', t: 'El descuento global también alcanza a promociones, combos y precios especiales', tipo: 'casilla' }], c.ventas);
   const fi = formulario([{ k: 'umbralGeneral', t: 'Umbral general de stock bajo', tipo: 'numero', ayuda: 'Para productos contados sin umbral propio. Vacío = sin aviso.' }, { k: 'diasVencimiento', t: 'Días de aviso de vencimiento', tipo: 'numero', obligatorio: true }], c.inventario);
-  const fc = formulario([{ k: 'actualizarCosto', t: 'Al recibir mercadería, el costo del producto pasa a ser', tipo: 'select', opciones: [{ id: 'ULTIMO', nombre: 'El de la última compra' }, { id: 'PROMEDIO', nombre: 'El promedio con el stock que había' }, { id: 'NO', nombre: 'No se actualiza' }] }], c.compras);
+  const fc = formulario([{ k: 'actualizarCosto', t: 'Al recibir mercadería, el costo del producto pasa a ser', tipo: 'select', opciones: [{ id: 'ULTIMO', nombre: 'El de la última compra' }, { id: 'PROMEDIO', nombre: 'El promedio con el stock que había' }, { id: 'NO', nombre: 'No se actualiza' }] }, { k: 'pedidoIntroduccion', t: 'Pedidos a proveedores: introducción', tipo: 'area', ayuda: '{proveedor} y {empresa} se completan solos. Vacío = texto de fábrica.' }, { k: 'pedidoCierre', t: 'Pedidos a proveedores: cierre', tipo: 'area' }], c.compras);
   const listas = [['mediosPago', 'Medios de pago'], ['socios', 'Socios'], ['categoriasGasto', 'Categorías de gasto'], ['canales', 'Canales de venta'], ['unidades', 'Unidades base']].map(([clave, titulo]) => {
     const filas = [];
     const caja = h('div', {});
@@ -466,7 +467,7 @@ function vistaConfiguracion(main) {
     return seccion(titulo, clave, [caja, botonera('Agregar', () => sumar({}), 'simple')], () => filas.filter((f) => f.x.id || f.n.value.trim()).map((f) => ({ id: f.x.id || null, nombre: f.n.value.trim(), activo: f.a.checked })));
   });
   const fiscal = h('div', {});
-  main.replaceChildren(encabezado('Configuración'), seccion('Empresa', 'empresa', fe.el, () => fe.leer()), seccion('Identidad visual', 'marca', [fm.el, h('div', { class: 'seccion' }, h('label', { class: 'campo' }, h('span', {}, 'Logo'), archivo), vista)], () => ({ ...fm.leer(), logo })), seccion('Ventas', 'ventas', fv.el, () => fv.leer()), seccion('Inventario', 'inventario', fi.el, () => fi.leer()), seccion('Ingresos', 'compras', fc.el, () => fc.leer()), fiscal, ...listas);
+  main.replaceChildren(encabezado('Configuración'), seccion('Empresa', 'empresa', fe.el, () => fe.leer()), seccion('Identidad visual', 'marca', [fm.el, h('div', { class: 'seccion' }, h('label', { class: 'campo' }, h('span', {}, 'Logo'), archivo), vista)], () => ({ ...fm.leer(), logo })), seccion('Ventas', 'ventas', fv.el, () => fv.leer()), seccion('Inventario', 'inventario', fi.el, () => fi.leer()), seccion('Compras', 'compras', fc.el, () => fc.leer()), fiscal, ...listas);
   panelFiscal(fiscal).catch((e) => fiscal.replaceChildren(errorCarga(e, () => ir('configuracion'))));
 }
 

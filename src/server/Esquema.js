@@ -4,8 +4,8 @@
  * asegurarEsquema_ aplica los agregados sin tocar los datos existentes. Una columna que se deja de usar se saca de acá, pero
  * sigue en las planillas que ya la tienen: el sistema nunca borra hojas, filas ni columnas.
  */
-const VERSION_APP = '2.2.0';
-const VERSION_ESQUEMA = 4;
+const VERSION_APP = '2.3.0';
+const VERSION_ESQUEMA = 5;
 
 const TABLAS_COMUNES = {
   Operaciones: ['opId', 'accion', 'usuarioId', 'huella', 'resultado', 'fechaHora'],
@@ -45,6 +45,11 @@ const TABLAS_EMPRESA = Object.assign({
     'estado', 'anuladaEn', 'anuladaPor', 'anulacionMotivo', 'opId'],
   IngresosDetalle: ['detalleId', 'ingresoId', 'linea', 'productoId', 'productoNombre', 'presentacionId', 'presentacionNombre', 'factor',
     'cantidad', 'cantidadBase', 'recibidaBase', 'canceladaBase', 'costoUnitario', 'importe', 'descuento', 'costoFinalBase'],
+  Pedidos: ['pedidoId', 'numero', 'fecha', 'fechaHora', 'usuarioId', 'usuarioNombre', 'proveedorId', 'proveedorNombre', 'canal', 'introduccion',
+    'retiro', 'cierre', 'estado', 'error', 'destino', 'asunto', 'mensaje', 'confirmadoPor', 'confirmadoPorNombre', 'confirmadoEn', 'enviadoEn',
+    'version', 'modificadoEn', 'opId'],
+  PedidosDetalle: ['detalleId', 'pedidoId', 'linea', 'productoId', 'productoNombre', 'marca', 'presentacionId', 'presentacionNombre', 'factor',
+    'cantidad', 'estado'],
   Recepciones: ['recepcionId', 'ingresoId', 'detalleId', 'productoId', 'cantidadBase', 'loteId', 'fecha', 'fechaHora', 'usuarioId', 'opId'],
   Clientes: ['clienteId', 'nombre', 'telefono', 'email', 'direccion', 'observaciones', 'limiteCredito', 'estado',
     'version', 'creadoEn', 'modificadoEn'],
@@ -98,7 +103,10 @@ function configInicial_(nombreEmpresa) {
     regional: { moneda: 'ARS', zonaHoraria: 'America/Argentina/Buenos_Aires' },
     ventas: { descuentoMaxPorc: 0, globalSobrePromociones: false },
     inventario: { umbralGeneral: null, diasVencimiento: 30 },
-    compras: { actualizarCosto: 'ULTIMO' },
+    compras: {
+      actualizarCosto: 'ULTIMO', pedidoIntroduccion: 'Hola, {proveedor}. Les escribimos de {empresa} para hacerles este pedido:',
+      pedidoCierre: 'Muchas gracias.\n{empresa}'
+    },
     canales: lista([['mostrador', 'Mostrador'], ['whatsapp', 'WhatsApp']]),
     mediosPago: lista([['efectivo', 'Efectivo'], ['transferencia', 'Transferencia bancaria'], ['debito', 'Tarjeta de débito'],
       ['credito', 'Tarjeta de crédito'], ['mercadopago', 'Mercado Pago']]),

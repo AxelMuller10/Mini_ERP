@@ -26,6 +26,7 @@ Permisos que pide:
 | `spreadsheets` | Crear y escribir las planillas de datos |
 | `script.external_request` | Confirmar el ingreso con Google |
 | `userinfo.email` | Reconocer al dueño del script |
+| `script.send_mail` | Enviar por correo los pedidos a proveedores que un dueño confirma |
 
 ## 3. Desplegar
 
@@ -78,6 +79,8 @@ Con una empresa de prueba, y anotando el resultado de cada punto:
 - [ ] Escanear un código con el celular en Ventas y en Ingresos
 - [ ] Imprimir una etiqueta y volver a leerla
 - [ ] Un operador no ve Recuento, Auditoría ni Plataforma
+- [ ] Pedido por correo a un proveedor de prueba con un correo propio: llega una sola vez, después de confirmarlo
+- [ ] Pedido por WhatsApp a un número propio: el chat se abre con el texto y no sale hasta tocar enviar
 - [ ] Hacer un respaldo desde Plataforma y ver la copia en Drive
 - [ ] Cortar la conexión al confirmar, volver y reintentar: una sola venta
 
@@ -92,11 +95,23 @@ Con una empresa de prueba, y anotando el resultado de cada punto:
 
 ## Actualizar
 
-Se puede pasar a la 2.2.0 desde cualquier versión anterior y conserva todos los datos. Antes de tocar la planilla de cada empresa, RUNO la copia en tu Drive (*RUNO antes de la 2.2.0 · …*) y la compara con el original. Si la copia falla, no modifica nada y lo avisa. De la 2.1.0 a la 2.2.0 no cambia la estructura: alcanza con los pasos 1 y 3.
+Se puede pasar a la 2.3.0 desde cualquier versión anterior y conserva todos los datos. Antes de tocar la planilla de cada empresa, RUNO la copia en tu Drive (*RUNO antes de la 2.3.0 · …*) y la compara con el original. Si la copia falla, no modifica nada y lo avisa.
+
+**La 2.3.0 pide un permiso nuevo de Google: enviar correos.** Hacé los tres pasos en orden. Si publicás sin reemplazar `appsscript.json` y aceptar el permiso en el paso 2, la aplicación puede no abrir o los pedidos por correo van a fallar.
 
 1. Reemplazá el contenido de `Código.gs`, `index.html` y `appsscript.json` por los de `dist/`.
-2. Ejecutá `instalar`: completa la central y todas las empresas, convierte los datos que haga falta y muestra qué cambió, empezando por el respaldo previo. Repetirla no tiene efecto. Si te olvidás, la aplicación se completa sola la primera vez que alguien entra, y esa carga tarda más.
+2. Ejecutá `instalar` y aceptá los permisos que pida Google: completa la central y todas las empresas, convierte los datos que haga falta y muestra qué cambió, empezando por el respaldo previo. Repetirla no tiene efecto. Si te olvidás, la aplicación se completa sola la primera vez que alguien entra, y esa carga tarda más.
 3. **Implementar → Administrar implementaciones → Editar → Nueva versión**. No crees otra implementación: cambiaría la URL y dejaría de funcionar el ingreso.
+
+## Pedidos a proveedores
+
+1. **Configuración → Empresa**: cargá el correo de la empresa. Es donde llegan las respuestas; si falta, llegan a la cuenta de Google que publicó RUNO.
+2. **Configuración → Compras**: texto habitual de introducción y cierre.
+3. **Proveedores**: correo y teléfono con característica de cada uno.
+4. **Pedidos → Nuevo pedido**: elegí proveedores, medio, productos y, si querés, el texto sobre el retiro. Se arma un pedido por proveedor.
+5. Un dueño abre cada pedido, revisa destino y texto, y lo confirma. El correo sale en ese momento. En WhatsApp se abre el chat escrito: hay que tocar enviar y después marcar *Ya lo envié*.
+
+El correo sale desde la cuenta de Google que publicó RUNO, con el nombre de la empresa. Google permite 100 destinatarios por día en cuentas Gmail gratuitas, sumando todas las empresas.
 
 ## Mantenimiento
 

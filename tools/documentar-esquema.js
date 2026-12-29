@@ -26,6 +26,7 @@ const PROPOSITO = {
   Lotes: 'Solo de productos con control de vencimiento. `saldo` en unidad base.', MovLotes: 'Entradas y salidas de cada lote, con signo.',
   Proveedores: 'Proveedores registrados.', MovProveedores: 'Cuenta de cada proveedor; positivo aumenta lo que se le debe.',
   Ingresos: 'Cabecera de compra. `recepcion`: PENDIENTE, PARCIAL, COMPLETA o CERRADA (con faltantes).', IngresosDetalle: 'Líneas. `costoFinalBase` = (importe − descuento) ÷ cantidad en unidad base.',
+  Pedidos: 'Pedido a un proveedor. No mueve stock ni dinero. `estado`: PENDIENTE, CONFIRMADO (WhatsApp, falta enviarlo), ENVIANDO (correo con resultado incierto), ERROR, ENVIADO o DESCARTADO. `destino`, `asunto` y `mensaje`: lo que confirmó el dueño.', PedidosDetalle: 'Productos del pedido. `estado`: ACTIVO o REEMPLAZADO (corregido antes de confirmar).',
   Recepciones: 'Cada llegada de mercadería, con su lote.', Respaldos: 'Copias hechas, con su verificación.'
 };
 const seccion = (titulo, tablas) => '## ' + titulo + '\n\n' + Object.entries(tablas).map(([t, cols]) => {

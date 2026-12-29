@@ -74,7 +74,7 @@ test('1. migración sobre datos previos: respaldo antes, nada se borra ni cambia
   assert.equal(ventas.length, 2);
   assert.equal(e.g.planillas.size, nPlanillas + 1);
   const res = e.g.tabla(e.g.central().id, 'Respaldos').slice(-1)[0];
-  assert.deepEqual([res.empresaId, res.resultado, /^RUNO antes de la 2\.2\.0/.test(res.nombre)], [e.A, 'OK', true]);
+  assert.deepEqual([res.empresaId, res.resultado, /^RUNO antes de la 2\.3\.0/.test(res.nombre)], [e.A, 'OK', true]);
   const copia = e.g.planillas.get(res.spreadsheetId);
   assert.equal(copia.getSheetByName('Ventas').datos[0].includes('origen'), false, 'el respaldo es de antes de tocar columnas');
   antes.forEach(([n, filas]) => {
@@ -114,7 +114,7 @@ test('restaurar un respaldo de una versión anterior lo vuelve a migrar', () => 
   e.g.estado.emailActivo = '';
   assert.equal(e.admin.ok('fiscal.leer').modo_actual, 'SOLO_INTERNO');
   const id = e.g.tabla(e.g.central().id, 'Empresas').find((x) => x.empresaId === e.A).spreadsheetId;
-  assert.equal(e.g.tabla(id, 'Esquema')[0].valor, 4);
+  assert.equal(e.g.tabla(id, 'Esquema')[0].valor, 5);
 });
 
 test('mapeo sugerido: separador, títulos, decimales, fechas y filas que continúan, para tres formatos distintos', () => {

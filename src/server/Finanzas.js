@@ -205,6 +205,7 @@ function resumen_(ctx) {
   const inicioMes = hoy.slice(0, 8) + '01';
   const lunes = sumarDias_(hoy, -((new Date(hoy + 'T00:00:00Z').getUTCDay() + 6) % 7));
   const r = { hoy };
+  if (ctx.puede('pedidos.confirmar')) r.pedidosAbiertos = ctx.db.filas('Pedidos').filter((p) => p.estado !== 'ENVIADO' && p.estado !== 'DESCARTADO').length;
   if (ctx.puede('ventas.ver')) {
     const ventas = ctx.db.filas('Ventas').filter((v) => v.estado === 'CONFIRMADA');
     const sumar = (d, h) => pesos_(ventas.filter((v) => v.fecha >= d && v.fecha <= h).reduce((a, v) => a + cent_(v.total), 0));

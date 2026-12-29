@@ -55,7 +55,7 @@ function crear() {
   const props = new Map();
   let cache = new Map();
   let n = 0;
-  const estado = { emailActivo: 'dueno@gmail.com', emailEfectivo: 'dueno@gmail.com', fetch: null, fallaAntes: null, fallaDespues: null, lotes: 0, errores: [] };
+  const estado = { emailActivo: 'dueno@gmail.com', emailEfectivo: 'dueno@gmail.com', fetch: null, fallaAntes: null, fallaDespues: null, lotes: 0, cupo: 100, correos: [], fallaCorreo: null, errores: [] };
 
   class Planilla {
     constructor(nombre) { this.nombre = nombre; this.id = 'ss' + ++n; this.hojas = [new Hoja('Hoja 1', 0)]; this.sig = 1; }
@@ -116,6 +116,10 @@ function crear() {
     CacheService: { getScriptCache: () => ({ get: (k) => (cache.has(k) ? cache.get(k) : null), put: (k, v) => cache.set(k, v), remove: (k) => cache.delete(k) }) },
     LockService: { getScriptLock: () => ({ tryLock: () => { if (estado.bloqueado) return false; estado.bloqueado = true; return true; }, releaseLock: () => { estado.bloqueado = false; } }) },
     Session: { getActiveUser: () => ({ getEmail: () => estado.emailActivo }), getEffectiveUser: () => ({ getEmail: () => estado.emailEfectivo }) },
+    MailApp: {
+      getRemainingDailyQuota: () => estado.cupo,
+      sendEmail(m) { if (estado.fallaCorreo) { const e = estado.fallaCorreo; estado.fallaCorreo = null; throw new Error(e); } estado.cupo--; estado.correos.push(m); }
+    },
     UrlFetchApp: { fetch: (url, o) => estado.fetch(url, o) },
     Utilities: {
       getUuid: () => crypto.randomUUID(), sleep() {},

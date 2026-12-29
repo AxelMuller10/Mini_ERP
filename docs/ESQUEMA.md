@@ -1,4 +1,4 @@
-# Esquema de datos (versión 4)
+# Esquema de datos (versión 5)
 
 Generado con `npm run esquema`. La primera columna de cada hoja es su identificador.
 
@@ -141,6 +141,18 @@ Cabecera de compra. `recepcion`: PENDIENTE, PARCIAL, COMPLETA o CERRADA (con fal
 Líneas. `costoFinalBase` = (importe − descuento) ÷ cantidad en unidad base.
 
 `detalleId` · `ingresoId` · `linea` · `productoId` · `productoNombre` · `presentacionId` · `presentacionNombre` · `factor` · `cantidad` · `cantidadBase` · `recibidaBase` · `canceladaBase` · `costoUnitario` · `importe` · `descuento` · `costoFinalBase`
+
+### Pedidos
+
+Pedido a un proveedor. No mueve stock ni dinero. `estado`: PENDIENTE, CONFIRMADO (WhatsApp, falta enviarlo), ENVIANDO (correo con resultado incierto), ERROR, ENVIADO o DESCARTADO. `destino`, `asunto` y `mensaje`: lo que confirmó el dueño.
+
+`pedidoId` · `numero` · `fecha` · `fechaHora` · `usuarioId` · `usuarioNombre` · `proveedorId` · `proveedorNombre` · `canal` · `introduccion` · `retiro` · `cierre` · `estado` · `error` · `destino` · `asunto` · `mensaje` · `confirmadoPor` · `confirmadoPorNombre` · `confirmadoEn` · `enviadoEn` · `version` · `modificadoEn` · `opId`
+
+### PedidosDetalle
+
+Productos del pedido. `estado`: ACTIVO o REEMPLAZADO (corregido antes de confirmar).
+
+`detalleId` · `pedidoId` · `linea` · `productoId` · `productoNombre` · `marca` · `presentacionId` · `presentacionNombre` · `factor` · `cantidad` · `estado`
 
 ### Recepciones
 

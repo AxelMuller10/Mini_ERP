@@ -26,6 +26,8 @@ const PERMISOS = {
   'ingresos.ver': 'Ver ingresos de mercadería, proveedores y sus costos',
   'ingresos.crear': 'Registrar ingresos, recepciones y proveedores',
   'ingresos.anular': 'Anular ingresos y pagos a proveedores',
+  'pedidos.crear': 'Armar pedidos a proveedores (los confirma el dueño)',
+  'pedidos.confirmar': 'Confirmar y enviar pedidos a proveedores',
   'proveedores.pagar': 'Registrar pagos a proveedores',
   'caja.ver': 'Ver movimientos de dinero',
   'caja.operar': 'Arquear y mover dinero entre medios',
@@ -38,7 +40,7 @@ const PERMISOS = {
 };
 
 /** No se pueden otorgar a un operador, aunque la planilla diga lo contrario. */
-const SOLO_DUENO = ['stock.ajustar', 'usuarios.administrar', 'config.administrar'];
+const SOLO_DUENO = ['stock.ajustar', 'pedidos.confirmar', 'usuarios.administrar', 'config.administrar'];
 
 const ROLES = {
   DUENO: Object.keys(PERMISOS),

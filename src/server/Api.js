@@ -51,7 +51,7 @@ function acciones_() {
     'ingreso.salir': { ambito: 'publico', fn: (c) => cerrarSesion_(c.token) },
     'contexto': { ambito: 'usuario', fn: contexto_ }
   }, accionesAdministracion_(), accionesProductos_(), accionesPromociones_(), accionesClientes_(), accionesVentas_(), accionesFinanzas_(),
-    accionesCodigos_(), accionesInventario_(), accionesIngresos_(), accionesSocios_(), accionesKpis_(), accionesRespaldos_(), accionesImportador_(), accionesFiscal_());
+    accionesCodigos_(), accionesInventario_(), accionesIngresos_(), accionesPedidos_(), accionesSocios_(), accionesKpis_(), accionesRespaldos_(), accionesImportador_(), accionesFiscal_());
 }
 
 function ejecutar_(peticion) {

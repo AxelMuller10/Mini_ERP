@@ -1,4 +1,4 @@
-# Estado: 2.2.0 (RUNO)
+# Estado: 2.3.0 (RUNO)
 
 La 0.3.0 está instalada en Google y su ingreso con una segunda cuenta funciona. **La versión 2 todavía no se probó completa en Google real:** falta la lista de INSTALACION.md, punto 7.
 
@@ -11,6 +11,7 @@ La 0.3.0 está instalada en Google y su ingreso con una segunda cuenta funciona.
 | Ventas | Carga e historial en una pantalla, escaneo, unidad o kg, descuentos, promociones, combos, crédito, comprobante interno, anulación |
 | Importar ventas | CSV de cualquier facturador que detalle productos: columnas y formatos configurables y guardados por sistema, vista previa, alias con equivalencia, omisión de lo ya importado, solo registro, reporte, anulación del lote |
 | Ingresos | Carga y registro en una pantalla, escaneo, recepción parcial, gastos adicionales, pagos o deuda, anulación |
+| Pedidos | A uno o varios proveedores, por correo o WhatsApp, con introducción, productos, retiro opcional y cierre. Un dueño confirma cada envío. No cambian stock ni deuda |
 | Proveedores | Ficha, cuenta, pagos y su anulación |
 | Inventarios | Existencias, indicadores, alertas editables con prueba previa, recuento, ajustes, movimientos, lotes y vencimientos |
 | Productos | Códigos de barras, etiquetas en A4 o rollo de 50 × 30 mm, importación repetible, marca "A revisar" |
@@ -20,7 +21,7 @@ La 0.3.0 está instalada en Google y su ingreso con una segunda cuenta funciona.
 
 ## Falta
 
-- Prueba en Google real, incluidas la cámara, la impresión de etiquetas y el rendimiento.
+- Prueba en Google real, incluidos el envío de correos, la apertura de WhatsApp, la cámara, la impresión de etiquetas y el rendimiento.
 - Sugerencias de compra. Stock de seguridad y objetivo se cargan, pero nada los usa.
 - Lectura de remitos y facturas con IA: módulo posterior, sin código. Ver ARQUITECTURA.md.
 - Facturación ARCA: datos y adaptador preparados, sin conexión. Ver MIGRACION_ARCA.md.
@@ -29,7 +30,7 @@ La 0.3.0 está instalada en Google y su ingreso con una segunda cuenta funciona.
 
 ## Pruebas ejecutadas
 
-- `npm test`: 74 de 74. Los cinco puntos de la 2.1.0 están en `test/importador.test.js`:
+- `npm test`: 82 de 82. Los cinco puntos de la 2.1.0 están en `test/importador.test.js`:
 
 | Punto | Resultado |
 |---|---|
@@ -39,6 +40,7 @@ La 0.3.0 está instalada en Google y su ingreso con una segunda cuenta funciona.
 | 4. Impacto y anulación | Stock, caja, cuenta corriente y auditoría con el lote; anularlo deja los saldos como antes y conserva las ventas |
 | 5. Permisos | Las 8 acciones de importación y las 2 fiscales rechazan en el servidor al operador sin autorización |
 
+- `npm run test:pedidos`: armado, confirmación y envío en Chrome, con correo simulado. Ningún correo ni mensaje verdadero salió todavía.
 - `npm run test:importar`: importación completa en Chrome, con archivo Latin-1, corte de red a mitad y vista de celular.
 - `npm run test:interfaz`: recorrido completo en Chrome a 1280 y 390 px, con cámara simulada, sin errores. Corrido con datos de demostración y con el catálogo real.
 - Los códigos generados (EAN-13, UPC-A, Code 128) se dibujaron y se volvieron a leer con el mismo lector que usa la aplicación.
@@ -48,6 +50,9 @@ La 0.3.0 está instalada en Google y su ingreso con una segunda cuenta funciona.
 
 ## Limitaciones conocidas
 
+- Pedidos por correo: 100 destinatarios por día en cuentas Gmail gratuitas, sumando todas las empresas. Salen desde la cuenta que publicó RUNO, no desde la del comercio.
+- Pedidos por WhatsApp: hay que tocar enviar en cada chat, y RUNO no puede saber si se mandó. Solo reconoce teléfonos argentinos con característica, o internacionales con `+`.
+- Un pedido no se convierte en ingreso: al llegar la mercadería se carga en Ingresos.
 - Actualizar productos por CSV: se reconocen por nombre y marca. Si se edita el nombre en la columna original, entra como producto nuevo; para renombrar están *Nuevo nombre* y *Nueva marca*. Admite una fila por producto, y no borra valores (salvo *A revisar*) ni quita presentaciones.
 - Las promociones miran cada línea y su presentación: 6 unidades sueltas no activan una promoción del pack de 6.
 - Los combos no reciben otros descuentos por línea y se venden enteros.
