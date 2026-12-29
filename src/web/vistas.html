@@ -177,7 +177,7 @@ async function vistaMovimientos(main) {
 }
 
 /* ---- Importación ---- */
-const COLUMNAS_IMP = { sku: ['sku', 'codigo'], codigo: ['codigo de barras', 'ean'], revisar: ['a revisar', 'revisar'], kgPorUnidad: ['kg por unidad', 'peso por unidad'], nombre: ['nombre', 'producto'], marca: ['marca'], categoria: ['categoria', 'rubro'], descripcion: ['descripcion', 'detalle'], unidad: ['unidad', 'unidad base'], precio: ['precio', 'precio de venta', 'precio unidad'], costo: ['costo'], presentacion: ['presentacion'], equivalencia: ['equivalencia', 'unidades por bulto'], precioPresentacion: ['precio presentacion', 'precio de la presentacion'] };
+const COLUMNAS_IMP = { sku: ['sku', 'codigo'], codigo: ['codigo de barras', 'ean'], revisar: ['a revisar', 'revisar'], kgPorUnidad: ['kg por unidad', 'peso por unidad'], nombre: ['nombre', 'producto'], nuevoNombre: ['nuevo nombre'], nuevaMarca: ['nueva marca'], marca: ['marca'], categoria: ['categoria', 'rubro'], descripcion: ['descripcion', 'detalle'], unidad: ['unidad', 'unidad base'], precio: ['precio', 'precio de venta', 'precio unidad'], costo: ['costo'], presentacion: ['presentacion'], equivalencia: ['equivalencia', 'unidades por bulto'], precioPresentacion: ['precio presentacion', 'precio de la presentacion'] };
 
 /** CSV o tabla pegada desde Excel. Detecta separador y respeta comillas. */
 function leerPlanilla(texto) {
@@ -208,27 +208,38 @@ function leerPlanilla(texto) {
 function vistaImportar(main) {
   const area = h('textarea', { style: 'min-height:170px', 'aria-label': 'Productos a importar', placeholder: 'Nombre\tMarca\tCategoría\tUnidad\tPrecio' });
   const archivo = h('input', { type: 'file', accept: '.csv,.tsv,.txt' });
-  archivo.addEventListener('change', async () => { if (archivo.files[0]) area.value = await archivo.files[0].text(); });
+  archivo.addEventListener('change', async () => { if (archivo.files[0]) { area.value = await leerTextoArchivo(archivo.files[0]); lugar.replaceChildren(); } });
+  const casilla = h('input', { type: 'checkbox' });
+  const valor = (c, v) => (v === null ? '(vacío)' : typeof v === 'number' && /^(Precio|Costo)/.test(c.campo) ? dinero(v) : typeof v === 'number' ? numero(v) : v);
   const lugar = h('div', {});
+  area.addEventListener('input', () => lugar.replaceChildren());
+  casilla.addEventListener('change', () => lugar.replaceChildren());
   const b = botonera('Revisar', null, 'principal');
   b.onclick = () => ocupar(b, async () => {
+    const actualizar = casilla.checked;
     const { filas, ignoradas } = leerPlanilla(area.value);
     if (filas.length > 300) throw new ErrorCampo('Importá de a 300 productos como máximo.');
-    const r = await llamar('productos.revisarImportacion', { filas });
-    const buenas = r.filter((x) => !x.errores.length && !x.existente);
-    const ya = r.filter((x) => x.existente).length, malas = r.length - buenas.length - ya;
-    const imp = botonera('Importar ' + buenas.length + ' productos', null, 'principal');
-    imp.disabled = !buenas.length;
-    imp.onclick = () => ocupar(imp, async () => { const x = await escribir('productos.importar', { filas: buenas.map((y) => filas[y.linea - 1]) }, 'Importación de ' + buenas.length + ' productos'); avisar(x.importados + ' productos importados.'); ir('productos'); });
-    lugar.replaceChildren(h('section', { class: 'panel' }, h('h2', {}, 'Revisión: ' + buenas.length + ' listos, ' + malas + ' con errores' + (ya ? ', ' + ya + ' ya cargados' : '')),
-      ignoradas.length ? h('p', { class: 'tenue' }, 'Columnas que no se importan: ' + ignoradas.join(', ') + '.') : null, ya ? h('p', { class: 'tenue' }, 'Los ya cargados (mismo nombre y marca) se saltean: no se duplican ni se modifican.') : null, malas ? h('p', {}, 'Las filas con errores no se importan. Corregilas arriba y revisá de nuevo, o importá solo las demás.') : null,
+    const r = await llamar('productos.revisarImportacion', { filas, actualizar });
+    const sanas = r.filter((x) => !x.errores.length);
+    const altas = sanas.filter((x) => !x.existente), cambian = sanas.filter((x) => x.cambios.length), malas = r.length - sanas.length, ya = sanas.length - altas.length - cambian.length;
+    const accion = [altas.length || !cambian.length ? 'Importar ' + altas.length + (altas.length === 1 ? ' producto' : ' productos') : '', cambian.length ? (altas.length ? 'actualizar ' : 'Actualizar ') + cambian.length + (altas.length ? '' : cambian.length === 1 ? ' producto' : ' productos') : ''].filter(Boolean).join(' y ');
+    const imp = botonera(accion, null, 'principal');
+    imp.disabled = !altas.length && !cambian.length;
+    imp.onclick = () => ocupar(imp, async () => {
+      const x = await escribir('productos.importar', { actualizar, filas: altas.concat(cambian).map((y) => (y.existente ? { ...filas[y.linea - 1], version: y.version } : filas[y.linea - 1])) }, accion);
+      avisar(x.importados + ' productos importados' + (x.actualizados ? ' y ' + x.actualizados + ' actualizados' : '') + '.'); ir('productos');
+    });
+    lugar.replaceChildren(h('section', { class: 'panel' }, h('h2', {}, 'Revisión: ' + altas.length + ' nuevos, ' + (actualizar ? cambian.length + ' para actualizar, ' : '') + malas + ' con errores' + (ya ? ', ' + ya + (actualizar ? ' sin cambios' : ' ya cargados') : '')),
+      ignoradas.length ? h('p', { class: 'tenue' }, 'Columnas que no se importan: ' + ignoradas.join(', ') + '.') : null, ya && !actualizar ? h('p', { class: 'tenue' }, 'Los ya cargados (mismo nombre y marca) se saltean: no se duplican ni se modifican.') : null, malas ? h('p', {}, 'Las filas con errores no se importan. Corregilas arriba y revisá de nuevo, o importá solo las demás.') : null,
       tabla([{ t: 'Producto', v: (x) => filas[x.linea - 1].nombre || '(sin nombre)' }, { t: 'Fila', v: (x) => x.linea + 1 }, { t: 'Marca', v: (x) => filas[x.linea - 1].marca || '' }, { t: 'Precio', der: true, v: (x) => (x.producto && x.producto.precio !== null ? dinero(x.producto.precio) : '—') },
         { t: 'Presentación', v: (x) => (x.presentacion ? x.presentacion.nombre + ' (' + numero(x.presentacion.factor) + ')' + (x.presentacion.precio !== null ? ' ' + dinero(x.presentacion.precio) : '') : '') },
-        { t: 'Categoría', v: (x) => filas[x.linea - 1].categoria || '' }, { t: 'Resultado', v: (x) => (x.existente ? h('span', { class: 'marca' }, 'Ya cargado') : x.errores.length ? h('span', { class: 'mal' }, x.errores.join(' ')) : x.advertencias.length ? h('span', { class: 'marca ojo', style: 'white-space:normal' }, x.advertencias.join(' ')) : h('span', { class: 'marca bien' }, 'Listo')) }], r), h('div', { class: 'paginas' }, imp)));
+        { t: 'Categoría', v: (x) => filas[x.linea - 1].categoria || '' }, { t: 'Resultado', v: (x) => (x.errores.length ? h('span', { class: 'mal' }, x.errores.join(' ')) : x.cambios.length ? h('div', {}, h('span', { class: 'marca ojo' }, 'Actualiza'), x.cambios.map((c) => h('div', { class: 'chico' }, c.campo + ': ' + valor(c, c.antes) + ' → ' + valor(c, c.despues)))) : x.existente ? h('span', { class: 'marca' }, actualizar ? 'Sin cambios' : 'Ya cargado') : x.advertencias.length ? h('span', { class: 'marca ojo', style: 'white-space:normal' }, x.advertencias.join(' ')) : h('span', { class: 'marca bien' }, 'Listo')) }], r), h('div', { class: 'paginas' }, imp)));
   });
   main.replaceChildren(encabezado('Importar productos', botonera('Volver', () => ir('productos'))), h('section', { class: 'panel' },
     h('p', {}, 'Pegá la tabla copiada de Excel o Google Sheets, con títulos en la primera fila, o elegí un archivo CSV. Nada se guarda hasta que confirmes la revisión.'),
-    h('p', { class: 'tenue chico' }, 'Columnas: Nombre (obligatoria), Marca, Categoría, SKU, Código de barras, Unidad, Kg por unidad, A revisar, Precio, Costo, Descripción, Presentación, Equivalencia y Precio presentación.'), area, h('div', { class: 'fila', style: 'margin-top:.8rem' }, h('div', { class: 'crece' }, archivo), b)), lugar);
+    h('p', { class: 'tenue chico' }, 'Columnas: Nombre (obligatoria), Marca, Categoría, SKU, Código de barras, Unidad, Kg por unidad, A revisar, Precio, Costo, Descripción, Presentación, Equivalencia y Precio presentación.'), area,
+    h('label', { class: 'casilla' }, casilla, ' Actualizar también los productos ya cargados'),
+    h('p', { class: 'tenue chico' }, 'Se reconocen por nombre y marca. Una celda vacía conserva lo que ya está; un guion en A revisar borra la nota. Para cambiar el nombre o la marca, agregá las columnas Nuevo nombre y Nueva marca: si editás las originales, entra como otro producto.'), h('div', { class: 'fila', style: 'margin-top:.8rem' }, h('div', { class: 'crece' }, archivo), b)), lugar);
 }
 
 /* ---- Promociones y precios especiales ---- */

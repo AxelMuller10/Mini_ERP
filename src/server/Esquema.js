@@ -4,7 +4,7 @@
  * asegurarEsquema_ aplica los agregados sin tocar los datos existentes. Una columna que se deja de usar se saca de acá, pero
  * sigue en las planillas que ya la tienen: el sistema nunca borra hojas, filas ni columnas.
  */
-const VERSION_APP = '2.1.0';
+const VERSION_APP = '2.2.0';
 const VERSION_ESQUEMA = 4;
 
 const TABLAS_COMUNES = {

@@ -74,7 +74,7 @@ test('1. migración sobre datos previos: respaldo antes, nada se borra ni cambia
   assert.equal(ventas.length, 2);
   assert.equal(e.g.planillas.size, nPlanillas + 1);
   const res = e.g.tabla(e.g.central().id, 'Respaldos').slice(-1)[0];
-  assert.deepEqual([res.empresaId, res.resultado, /^RUNO antes de la 2\.1\.0/.test(res.nombre)], [e.A, 'OK', true]);
+  assert.deepEqual([res.empresaId, res.resultado, /^RUNO antes de la 2\.2\.0/.test(res.nombre)], [e.A, 'OK', true]);
   const copia = e.g.planillas.get(res.spreadsheetId);
   assert.equal(copia.getSheetByName('Ventas').datos[0].includes('origen'), false, 'el respaldo es de antes de tocar columnas');
   antes.forEach(([n, filas]) => {

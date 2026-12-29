@@ -3,7 +3,7 @@ function accionesProductos_() {
   return {
     'productos.catalogo': { ambito: 'empresa', permiso: 'productos.ver', fn: catalogo_ },
     'productos.guardar': { ambito: 'empresa', permiso: 'productos.editar', escribe: true, fn: guardarProducto_ },
-    'productos.revisarImportacion': { ambito: 'empresa', permiso: 'productos.editar', fn: (c, d) => revisarImportacion_(c, d.filas) },
+    'productos.revisarImportacion': { ambito: 'empresa', permiso: 'productos.editar', fn: (c, d) => sinCostos_(c, revisarImportacion_(c, d)) },
     'productos.importar': { ambito: 'empresa', permiso: 'productos.editar', escribe: true, fn: importarProductos_ },
     'categorias.guardar': { ambito: 'empresa', permiso: 'productos.editar', escribe: true, fn: guardarCategoria_ },
     'stock.contar': { ambito: 'empresa', permiso: 'stock.ajustar', escribe: true, fn: contarStock_ },
@@ -298,48 +298,87 @@ function verificarStock_(ctx) {
 
 /* ---- Importación con revisión previa ---- */
 
-function revisarImportacion_(ctx, filas) {
-  const skus = {}, nombres = {}, cargados = {}, codigos = {};
+/** Celda "A revisar" con un guion: borra la nota. */
+const BORRAR_NOTA = '-';
+
+/**
+ * Sin `actualizar`, lo que ya está cargado (mismo nombre y marca) se saltea. Con `actualizar`, se compara y se informa cada cambio;
+ * una celda vacía conserva el valor vigente. "Nuevo nombre" y "Nueva marca" corrigen sin crear otro producto.
+ */
+function revisarImportacion_(ctx, datos) {
+  const actualizar = datos.actualizar === true;
+  const skus = {}, cargados = {}, codigos = {}, usados = {}, finales = {};
+  const clave = (nombre, marca) => normalizar_(String(nombre || '').trim() + '|' + String(marca || '').trim());
   ctx.db.filas('Productos').forEach((p) => {
-    if (p.sku) skus[normalizar_(p.sku)] = true;
-    cargados[normalizar_(p.nombre + '|' + (p.marca || ''))] = true;
+    if (p.sku) skus[normalizar_(p.sku)] = p.productoId;
+    const k = clave(p.nombre, p.marca);
+    (cargados[k] = cargados[k] || []).push(p);
   });
-  ctx.db.filas('CodigosBarras').forEach((c) => { if (c.estado === 'ACTIVO') codigos[c.codigo] = true; });
+  ctx.db.filas('CodigosBarras').forEach((c) => { if (c.estado === 'ACTIVO') codigos[c.codigo] = c.productoId; });
   const cats = ctx.db.filas('Categorias');
-  return lista_(filas, 'Filas', 300).map((f, i) => {
-    const r = { linea: i + 1, errores: [], advertencias: [], producto: null, presentacion: null, categoriaNueva: null, codigo: null, existente: false };
+  return lista_(datos.filas, 'Filas', 300).map((f, i) => {
+    const r = { linea: i + 1, errores: [], advertencias: [], producto: null, presentacion: null, categoriaNueva: null, codigo: null, existente: false, productoId: null, version: null, cambios: [] };
     try {
       objeto_(f, 'Fila');
+      const renombra = !!(f.nuevoNombre || f.nuevaMarca);
+      if (renombra && !actualizar) fallo_('"Nuevo nombre" y "Nueva marca" necesitan la opción de actualizar los ya cargados.');
+      const destino = clave(f.nuevoNombre || f.nombre, f.nuevaMarca || f.marca);
+      // Repetir un archivo que renombra encuentra el producto por su nombre nuevo.
+      const hallados = cargados[clave(f.nombre, f.marca)] || (renombra && cargados[destino]) || [];
+      const previo = actualizar ? hallados[0] : null;
+      if (actualizar && hallados.length > 1) fallo_('Hay ' + hallados.length + ' productos cargados con ese nombre y marca. Corregilos en Productos.');
+      if (renombra && !previo) fallo_('No hay un producto cargado con ese nombre y marca para renombrar.');
+      if (previo) {
+        if (usados[previo.productoId]) fallo_('Producto repetido en el archivo.');
+        usados[previo.productoId] = true;
+        r.existente = true; r.productoId = previo.productoId; r.version = previo.version;
+        if (f.version !== undefined && f.version !== previo.version) fallo_('Otra persona modificó este producto. Revisá de nuevo.');
+      }
       const cat = texto_(f.categoria, 'Categoría', { max: 60 });
       const existente = cat && cats.find((c) => !c.padreId && normalizar_(c.nombre) === normalizar_(cat));
-      if (cat && !existente) r.categoriaNueva = cat;
-      const unidad = normalizar_(f.unidad || 'unidad');
+      // Si está en una subcategoría de la indicada, ya cumple: no se la saca de ahí.
+      const actual = previo && previo.categoriaId && ctx.db.porId('Categorias', previo.categoriaId);
+      const yaEsta = !!(cat && actual && (normalizar_(actual.nombre) === normalizar_(cat) || (existente && actual.padreId === existente.categoriaId)));
+      if (cat && !existente && !yaEsta) r.categoriaNueva = cat;
+      const unidad = normalizar_(f.unidad || (previo ? previo.unidadBase : 'unidad'));
       const u = ctx.config.unidades.find((x) => x.activo && (normalizar_(x.nombre) === unidad || x.id === unidad));
       if (!u) fallo_('Unidad desconocida: ' + f.unidad + '.');
-      r.producto = validarProducto_(ctx, {
-        sku: f.sku, nombre: f.nombre, marca: f.marca, descripcion: f.descripcion, unidadBase: u.id, precio: f.precio, costo: f.costo,
-        kgPorUnidad: f.kgPorUnidad, revisar: f.revisar,
-        categoriaId: existente ? existente.categoriaId : null
-      });
+      const dado = (v, k) => (v !== undefined && v !== null && v !== '' ? v : previo ? previo[k] : v);
+      r.producto = validarProducto_(ctx, Object.assign({}, previo || {}, {
+        sku: dado(f.sku, 'sku'), nombre: previo ? f.nuevoNombre || (renombra ? f.nombre : previo.nombre) : f.nombre, marca: dado(f.nuevaMarca || (previo ? null : f.marca), 'marca'),
+        descripcion: dado(f.descripcion, 'descripcion'), unidadBase: u.id, precio: dado(f.precio, 'precio'), costo: dado(f.costo, 'costo'),
+        kgPorUnidad: dado(f.kgPorUnidad, 'kgPorUnidad'), revisar: f.revisar === BORRAR_NOTA ? null : dado(f.revisar, 'revisar'),
+        categoriaId: existente && !yaEsta ? existente.categoriaId : previo ? previo.categoriaId : null
+      }));
+      const nombrePres = texto_(f.presentacion, 'Presentación', { max: 60 });
+      const presPrevia = previo && nombrePres ? ctx.db.filas('Presentaciones').find((x) => x.productoId === previo.productoId && normalizar_(x.nombre) === normalizar_(nombrePres)) : null;
       if (f.presentacion || f.equivalencia) {
+        const vacio = (v) => v === undefined || v === null || v === '';
         r.presentacion = {
-          nombre: texto_(f.presentacion, 'Presentación', { obligatorio: true, max: 60 }),
-          factor: numero_(f.equivalencia, 'Equivalencia', { obligatorio: true, mayorQue: 0, decimales: 3 }),
-          precio: numero_(f.precioPresentacion, 'Precio de la presentación', { mayorQue: 0 }), estado: 'ACTIVO'
+          nombre: presPrevia ? presPrevia.nombre : texto_(f.presentacion, 'Presentación', { obligatorio: true, max: 60 }),
+          factor: numero_(presPrevia && vacio(f.equivalencia) ? presPrevia.factor : f.equivalencia, 'Equivalencia', { obligatorio: true, mayorQue: 0, decimales: 3 }),
+          precio: numero_(presPrevia && vacio(f.precioPresentacion) ? presPrevia.precio : f.precioPresentacion, 'Precio de la presentación', { mayorQue: 0 }),
+          estado: presPrevia ? presPrevia.estado : 'ACTIVO'
         };
+        if (presPrevia) r.presentacion.presentacionId = presPrevia.presentacionId;
       } else if (f.precioPresentacion) fallo_('Precio de presentación sin presentación ni equivalencia.');
       if (f.codigo) r.codigo = codigoValido_(f.codigo);
       const sku = normalizar_(r.producto.sku);
-      const nom = normalizar_(r.producto.nombre + '|' + (r.producto.marca || ''));
+      const nom = clave(r.producto.nombre, r.producto.marca);
       // Repetir la importación no duplica ni pisa: lo que ya está cargado se saltea.
-      if (cargados[nom]) { r.existente = true; return r; }
+      if (!actualizar && cargados[nom]) { r.existente = true; return r; }
+      if (r.codigo && codigos[r.codigo] && codigos[r.codigo] === r.productoId) r.codigo = null;
       if (r.codigo && codigos[r.codigo]) r.errores.push('Código de barras repetido.');
-      if (r.codigo) codigos[r.codigo] = true;
-      if (sku && skus[sku]) r.errores.push('SKU repetido.');
-      if (nombres[nom]) r.errores.push('Producto repetido (mismo nombre y marca).');
-      if (sku) skus[sku] = true;
-      nombres[nom] = true;
-      if (r.producto.precio === null && !(r.presentacion && r.presentacion.precio !== null)) r.advertencias.push('Sin precio: no podrá venderse hasta cargarlo.');
+      if (r.codigo) codigos[r.codigo] = r.productoId || true;
+      if (sku && skus[sku] && skus[sku] !== r.productoId) r.errores.push('SKU repetido.');
+      if (finales[nom]) r.errores.push('Producto repetido (mismo nombre y marca).');
+      else if (previo && (cargados[nom] || []).some((x) => x.productoId !== previo.productoId)) r.errores.push('Ya hay otro producto con el nombre y la marca nuevos.');
+      if (sku) skus[sku] = r.productoId || true;
+      finales[nom] = true;
+      if (previo) compararImportacion_(ctx, r, previo, presPrevia);
+      if (r.producto.precio === null && !(r.presentacion && r.presentacion.precio !== null) && !(previo && ctx.db.filas('Presentaciones').some((x) => x.productoId === previo.productoId && x.estado === 'ACTIVO' && x.precio !== null))) {
+        r.advertencias.push('Sin precio: no podrá venderse hasta cargarlo.');
+      }
     } catch (e) {
       if (!(e instanceof ErrorApp)) throw e;
       r.errores.push(e.message);
@@ -348,14 +387,47 @@ function revisarImportacion_(ctx, filas) {
   });
 }
 
+/** Completa r.cambios con lo que se modificaría, para mostrarlo antes de confirmar. */
+function compararImportacion_(ctx, r, previo, presPrevia) {
+  const p = r.producto;
+  const nombreCat = (id) => { const c = id && ctx.db.porId('Categorias', id); return c ? c.nombre : null; };
+  const anotar = (campo, antes, despues) => { if (antes !== despues) r.cambios.push({ campo, antes, despues }); };
+  if (p.costo !== previo.costo && !ctx.puede('costos.editar')) { p.costo = previo.costo; r.errores.push('No tenés permiso para cambiar costos.'); }
+  if (p.unidadBase !== previo.unidadBase && ctx.db.porId('Stock', previo.productoId)) r.errores.push('La unidad base no puede cambiar: el producto ya tiene movimientos.');
+  anotar('Nombre', previo.nombre, p.nombre);
+  anotar('Marca', previo.marca, p.marca);
+  anotar('Categoría', nombreCat(previo.categoriaId), r.categoriaNueva || nombreCat(p.categoriaId));
+  anotar('SKU', previo.sku, p.sku);
+  anotar('Unidad', previo.unidadBase, p.unidadBase);
+  anotar('Precio', previo.precio, p.precio);
+  anotar('Costo', previo.costo, p.costo);
+  anotar('Kg por unidad', previo.kgPorUnidad, p.kgPorUnidad);
+  anotar('Descripción', previo.descripcion, p.descripcion);
+  anotar('A revisar', previo.revisar, p.revisar);
+  if (r.codigo) anotar('Código de barras', null, r.codigo);
+  if (r.presentacion && !presPrevia) anotar('Presentación nueva', null, r.presentacion.nombre + ' (' + r.presentacion.factor + ')');
+  if (r.presentacion && presPrevia) anotar('Equivalencia de ' + presPrevia.nombre, presPrevia.factor, r.presentacion.factor);
+  if (r.presentacion) anotar('Precio de ' + r.presentacion.nombre, presPrevia ? presPrevia.precio : null, r.presentacion.precio);
+}
+
+/** La revisión parte del producto vigente: quien no ve costos no los recibe por acá. */
+function sinCostos_(ctx, revision) {
+  if (!ctx.puede('costos.ver')) revision.forEach((r) => { if (r.producto && r.existente) delete r.producto.costo; });
+  return revision;
+}
+
 function importarProductos_(ctx, datos) {
-  const revision = revisarImportacion_(ctx, datos.filas);
+  const revision = revisarImportacion_(ctx, datos);
   const malas = revision.filter((r) => r.errores.length);
-  if (!revision.length || malas.length) throw new ErrorApp('DATO_INVALIDO', 'La importación tiene filas con errores. No se importó nada.', malas);
-  if (revision.some((r) => r.producto.precio !== null || (r.presentacion && r.presentacion.precio !== null))) exigir_(ctx, 'precios.editar');
-  if (revision.some((r) => r.producto.costo !== null)) exigir_(ctx, 'costos.editar');
+  if (!revision.length || malas.length) throw new ErrorApp('DATO_INVALIDO', 'La importación tiene filas con errores. No se importó nada.', sinCostos_(ctx, malas));
+  const aCambiar = revision.filter((r) => r.cambios.length);
+  // Solo se modifica lo que la persona vio en la revisión: hace falta la versión que se le mostró.
+  if (aCambiar.some((r) => datos.filas[r.linea - 1].version === undefined)) fallo_('Revisá los cambios antes de actualizar.');
+  const altas = revision.filter((r) => !r.existente);
+  if (altas.some((r) => r.producto.precio !== null || (r.presentacion && r.presentacion.precio !== null)) || aCambiar.some((r) => r.cambios.some((c) => /^Precio/.test(c.campo)))) exigir_(ctx, 'precios.editar');
+  if (altas.some((r) => r.producto.costo !== null)) exigir_(ctx, 'costos.editar');
   const nuevas = {};
-  const aImportar = revision.filter((r) => !r.existente);
+  const aImportar = altas.concat(aCambiar);
   if (!aImportar.length) ctx.tx.auditar('IMPORTACION_SIN_CAMBIOS', 'Producto', '-', null, { yaCargados: revision.length });
   aImportar.forEach((r) => {
     if (r.categoriaNueva) {
@@ -366,6 +438,15 @@ function importarProductos_(ctx, datos) {
       }
       r.producto.categoriaId = nuevas[k];
     }
+    if (r.existente) {
+      const previo = ctx.db.porId('Productos', r.productoId);
+      const dif = diferencias_(Object.assign({}, previo), r.producto);
+      ctx.tx.actualizar('Productos', r.productoId, Object.assign({ version: previo.version + 1, modificadoEn: ctx.ahora }, r.producto));
+      if (dif) ctx.tx.auditar('PRODUCTO_MODIFICADO', 'Producto', r.productoId, dif.antes, dif.despues, 'Importación');
+      if (r.codigo) vincular_(ctx, { codigo: r.codigo, productoId: r.productoId });
+      if (r.presentacion) guardarPresentaciones_(ctx, r.productoId, [r.presentacion]);
+      return;
+    }
     const productoId = nuevoId_('pro');
     ctx.tx.insertar('Productos', Object.assign({ productoId, version: 1, creadoEn: ctx.ahora, modificadoEn: ctx.ahora }, r.producto));
     if (r.presentacion) {
@@ -374,5 +455,5 @@ function importarProductos_(ctx, datos) {
     if (r.codigo) vincular_(ctx, { codigo: r.codigo, productoId });
     ctx.tx.auditar('PRODUCTO_IMPORTADO', 'Producto', productoId, null, Object.assign({}, r.producto, { presentacion: r.presentacion }));
   });
-  return { importados: aImportar.length, omitidos: revision.length - aImportar.length, categorias: Object.keys(nuevas).length };
+  return { importados: altas.length, actualizados: aCambiar.length, omitidos: revision.length - aImportar.length, categorias: Object.keys(nuevas).length };
 }

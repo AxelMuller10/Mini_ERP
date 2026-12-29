@@ -56,19 +56,32 @@ grabarCamara();
   await a.click('text=Importar');
   await a.fill('textarea', csv ? fs.readFileSync(csv, 'utf8') : 'Nombre;Marca;Categoría;Precio;Presentación;Equivalencia\nDemo cola;Demo;Bebidas;1.000,50;Pack x6;6\nDemo agua;Demo;Bebidas;500;;');
   await a.click('button:text-is("Revisar")');
-  await a.waitForSelector('text=/Revisión: \\d+ listos, 0 con errores/');
+  await a.waitForSelector('text=/Revisión: \\d+ nuevos, 0 con errores/');
   await foto(a, '01-importar');
   await a.click('text=/^Importar \\d+ productos/');
   await a.waitForSelector('main h1:text-is("Productos")');
   const cargados = e.g.tabla(e.ssA, 'Productos').length;
   await a.waitForSelector('td:has-text("Sin código")');
+  // Actualizar por CSV, desde un archivo guardado por Excel (Windows-1252): mismo nombre y marca, sin duplicar
+  const uno = e.g.tabla(e.ssA, 'Productos').find((p) => /[áéíóúñ]/.test(p.nombre) && p.marca) || e.g.tabla(e.ssA, 'Productos')[0];
+  const excel = path.join(os.tmpdir(), 'productos-latin1.csv');
+  fs.writeFileSync(excel, Buffer.from('Nombre;Marca;Precio;A revisar\n' + uno.nombre + ';' + uno.marca + ';1.234,50;-', 'latin1'));
+  await a.click('text=Importar');
+  await a.setInputFiles('input[type=file]', excel);
+  await a.getByLabel('Actualizar también los productos ya cargados').check();
+  await a.click('button:text-is("Revisar")');
+  await a.waitForSelector('text=/Revisión: 0 nuevos, 1 para actualizar, 0 con errores/');
+  await foto(a, '01-actualizar');
+  await a.click('button:text-is("Actualizar 1 producto")');
+  await a.waitForSelector('main h1:text-is("Productos")');
+  assert.deepEqual([e.g.tabla(e.ssA, 'Productos').length, e.g.tabla(e.ssA, 'Productos').find((p) => p.productoId === uno.productoId).precio], [cargados, 1234.5]);
   if (csv) {
     // Repetir la importación no duplica nada
     const cats = e.g.tabla(e.ssA, 'Categorias').map((c) => c.nombre).sort();
     assert.deepEqual(cats, ['Bebidas', 'Comestibles', 'Limpieza', 'Quesos y salames']);
     assert.equal(e.g.tabla(e.ssA, 'Stock').length, 0);
     await a.click('text=Importar'); await a.fill('textarea', fs.readFileSync(csv, 'utf8')); await a.click('button:text-is("Revisar")');
-    await a.waitForSelector('text=/Revisión: 0 listos, 0 con errores, ' + cargados + ' ya cargados/');
+    await a.waitForSelector('text=/Revisión: 0 nuevos, 0 con errores, ' + cargados + ' ya cargados/');
     await menu(a, 'Productos');
   }
   if (!csv) {

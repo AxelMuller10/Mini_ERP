@@ -64,7 +64,7 @@ Para otro comercio, repetí este paso. Si el alta se corta, repetila con el mism
 2. **Productos → Importar**: pegá la tabla ya revisada.
 3. **Inventarios → Recuento**: cargá el conteo físico.
 4. **Caja → Mover dinero**: cargá el saldo inicial de cada medio, para que el arqueo compare contra un número real.
-5. **Productos**, filtro *A revisar*: validá los precios importados y vaciá ese campo en cada uno.
+5. **Productos**, filtro *A revisar*: validá los precios importados y vaciá ese campo en cada uno. Si son muchos, corregilos en un CSV e importalo con *Actualizar también los productos ya cargados*.
 
 ## 7. Verificar antes de usar datos reales
 
@@ -92,7 +92,7 @@ Con una empresa de prueba, y anotando el resultado de cada punto:
 
 ## Actualizar
 
-Se puede pasar a la 2.1.0 desde cualquier versión anterior y conserva todos los datos. Antes de tocar la planilla de cada empresa, RUNO la copia en tu Drive (*RUNO antes de la 2.1.0 · …*) y la compara con el original. Si la copia falla, no modifica nada y lo avisa.
+Se puede pasar a la 2.2.0 desde cualquier versión anterior y conserva todos los datos. Antes de tocar la planilla de cada empresa, RUNO la copia en tu Drive (*RUNO antes de la 2.2.0 · …*) y la compara con el original. Si la copia falla, no modifica nada y lo avisa. De la 2.1.0 a la 2.2.0 no cambia la estructura: alcanza con los pasos 1 y 3.
 
 1. Reemplazá el contenido de `Código.gs`, `index.html` y `appsscript.json` por los de `dist/`.
 2. Ejecutá `instalar`: completa la central y todas las empresas, convierte los datos que haga falta y muestra qué cambió, empezando por el respaldo previo. Repetirla no tiene efecto. Si te olvidás, la aplicación se completa sola la primera vez que alguien entra, y esa carga tarda más.

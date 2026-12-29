@@ -1,7 +1,7 @@
 {
   "name": "runo-erp",
   "private": true,
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "RUNO ERP: gestión comercial multiempresa sobre Google Apps Script y Sheets",
   "scripts": {
     "test": "node --test test/*.test.js",

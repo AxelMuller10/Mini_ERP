@@ -1,4 +1,4 @@
-# Estado: 2.1.0 (RUNO)
+# Estado: 2.2.0 (RUNO)
 
 La 0.3.0 está instalada en Google y su ingreso con una segunda cuenta funciona. **La versión 2 todavía no se probó completa en Google real:** falta la lista de INSTALACION.md, punto 7.
 
@@ -29,7 +29,7 @@ La 0.3.0 está instalada en Google y su ingreso con una segunda cuenta funciona.
 
 ## Pruebas ejecutadas
 
-- `npm test`: 69 de 69. Los cinco puntos de la 2.1.0 están en `test/importador.test.js`:
+- `npm test`: 74 de 74. Los cinco puntos de la 2.1.0 están en `test/importador.test.js`:
 
 | Punto | Resultado |
 |---|---|
@@ -48,6 +48,7 @@ La 0.3.0 está instalada en Google y su ingreso con una segunda cuenta funciona.
 
 ## Limitaciones conocidas
 
+- Actualizar productos por CSV: se reconocen por nombre y marca. Si se edita el nombre en la columna original, entra como producto nuevo; para renombrar están *Nuevo nombre* y *Nueva marca*. Admite una fila por producto, y no borra valores (salvo *A revisar*) ni quita presentaciones.
 - Las promociones miran cada línea y su presentación: 6 unidades sueltas no activan una promoción del pack de 6.
 - Los combos no reciben otros descuentos por línea y se venden enteros.
 - Un pase mal cargado se corrige con el pase contrario o un arqueo; no tiene anulación propia.
