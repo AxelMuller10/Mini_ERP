@@ -1,7 +1,6 @@
-/** Dinero, gastos, retiros de socios y resumen. Cada medio de pago lleva su propio saldo. */
+/** Dinero, gastos y resumen. Cada medio de pago lleva su propio saldo. */
 function accionesFinanzas_() {
   const g = { ambito: 'empresa', permiso: 'gastos.gestionar' };
-  const r = { ambito: 'empresa', permiso: 'retiros.gestionar' };
   const e = { escribe: true };
   return {
     'caja.movimientos': { ambito: 'empresa', permiso: 'caja.ver', fn: listarCaja_ },
@@ -11,9 +10,6 @@ function accionesFinanzas_() {
     'gastos.listar': Object.assign({}, g, { fn: (c, d) => listarEgresos_(c, d, 'Gastos') }),
     'gastos.registrar': Object.assign({}, g, e, { fn: registrarGasto_ }),
     'gastos.anular': Object.assign({}, g, e, { fn: (c, d) => anularEgreso_(c, d, 'Gastos', 'GASTO') }),
-    'retiros.listar': Object.assign({}, r, { fn: listarRetiros_ }),
-    'retiros.registrar': Object.assign({}, r, e, { fn: registrarRetiro_ }),
-    'retiros.anular': Object.assign({}, r, e, { fn: (c, d) => anularEgreso_(c, d, 'Retiros', 'RETIRO') }),
     'inicio.resumen': { ambito: 'empresa', fn: resumen_ }
   };
 }
@@ -73,9 +69,9 @@ function saldosCaja_(ctx) {
   return saldos;
 }
 
-/** Saldo inicial (una vez por medio), aporte de los socios o pase entre medios (depósito, acreditación de tarjeta). */
+/** Saldo inicial (una vez por medio) o pase entre medios (depósito, acreditación de tarjeta). */
 function moverCaja_(ctx, datos) {
-  const tipo = uno_(datos.tipo, ['SALDO_INICIAL', 'APORTE', 'PASE'], 'Tipo');
+  const tipo = uno_(datos.tipo, ['SALDO_INICIAL', 'PASE'], 'Tipo');
   const medio = elegir_(ctx, 'mediosPago', datos.medioId, 'Medio');
   const importe = importe_(datos.importe, 'Importe');
   const detalle = texto_(datos.detalle, 'Detalle');
@@ -86,6 +82,7 @@ function moverCaja_(ctx, datos) {
   if (tipo === 'PASE') {
     const destino = elegir_(ctx, 'mediosPago', datos.destinoId, 'Destino');
     if (destino.id === medio.id) fallo_('Elegí dos medios distintos.');
+    controlarSaldo_(ctx, datos, [{ medioId: medio.id, importe }]);
     moverDinero_(ctx, medio.id, 'PASE', -importe, 'CAJA', id, 'A ' + destino.nombre + (detalle ? ': ' + detalle : ''));
     moverDinero_(ctx, destino.id, 'PASE', importe, 'CAJA', id, 'Desde ' + medio.nombre + (detalle ? ': ' + detalle : ''));
   } else {
@@ -132,6 +129,28 @@ function listarArqueos_(ctx, datos) {
   return r;
 }
 
+/**
+ * Egresos sin saldo: no se bloquean, pero exigen permiso y confirmación explícita, y quedan en la auditoría.
+ * egresos: [{ medioId, importe }]
+ */
+function controlarSaldo_(ctx, datos, egresos) {
+  const saldos = saldosCaja_(ctx);
+  const nombres = nombresLista_(ctx, 'mediosPago');
+  const porMedio = {};
+  egresos.forEach((e) => { porMedio[e.medioId] = (porMedio[e.medioId] || 0) + cent_(e.importe); });
+  const cortos = Object.keys(porMedio).filter((m) => porMedio[m] > (saldos[m] || 0));
+  if (!cortos.length) return;
+  if (!ctx.puede('caja.sobregirar')) {
+    throw new ErrorApp('SALDO_INSUFICIENTE', 'No hay saldo suficiente en ' + cortos.map((m) => nombres[m]).join(' ni en ') + '. Pedile a un dueño que lo registre.');
+  }
+  pedirConfirmacion_(datos, [{
+    tipo: 'SALDO_INSUFICIENTE', mensaje: cortos.map((m) => 'Saldo insuficiente en ' + nombres[m] + ': disponible ' + moneda_(pesos_(saldos[m] || 0)) +
+      ', egreso ' + moneda_(pesos_(porMedio[m])) + '. Quedará en ' + moneda_(pesos_((saldos[m] || 0) - porMedio[m])) + '.').join('\n')
+  }]);
+  cortos.forEach((m) => ctx.tx.auditar('EGRESO_SIN_SALDO', 'Caja', m, { disponible: pesos_(saldos[m] || 0) },
+    { egreso: pesos_(porMedio[m]), saldo: pesos_((saldos[m] || 0) - porMedio[m]), operacion: ctx.tx.meta.accion }));
+}
+
 function fechaOperacion_(ctx, v) {
   const f = v ? fechaValida_(v, 'Fecha') : ctx.hoy;
   if (f > ctx.hoy) fallo_('La fecha no puede ser futura.');
@@ -145,23 +164,11 @@ function registrarGasto_(ctx, datos) {
     concepto: texto_(datos.concepto, 'Concepto', { obligatorio: true }), importe: importe_(datos.importe, 'Importe'),
     medioId: elegir_(ctx, 'mediosPago', datos.medioId, 'Medio de pago').id, observaciones: texto_(datos.observaciones, 'Observaciones', { max: 500 })
   };
+  controlarSaldo_(ctx, datos, [g]);
   ctx.tx.insertar('Gastos', Object.assign({ gastoId, fechaHora: ctx.ahora, usuarioId: ctx.usuario.usuarioId, estado: 'CONFIRMADO', opId: ctx.tx.meta.opId }, g));
   moverDinero_(ctx, g.medioId, 'GASTO', -g.importe, 'GASTO', gastoId, g.concepto, g.fecha);
   ctx.tx.auditar('GASTO_REGISTRADO', 'Gasto', gastoId, null, g);
   return { gastoId };
-}
-
-function registrarRetiro_(ctx, datos) {
-  const retiroId = nuevoId_('ret');
-  const socio = elegir_(ctx, 'socios', datos.socioId, 'Socio');
-  const r = {
-    fecha: fechaOperacion_(ctx, datos.fecha), socioId: socio.id, importe: importe_(datos.importe, 'Importe'),
-    medioId: elegir_(ctx, 'mediosPago', datos.medioId, 'Medio de pago').id, nota: texto_(datos.nota, 'Nota')
-  };
-  ctx.tx.insertar('Retiros', Object.assign({ retiroId, fechaHora: ctx.ahora, usuarioId: ctx.usuario.usuarioId, estado: 'CONFIRMADO', opId: ctx.tx.meta.opId }, r));
-  moverDinero_(ctx, r.medioId, 'RETIRO', -r.importe, 'RETIRO', retiroId, socio.nombre, r.fecha);
-  ctx.tx.auditar('RETIRO_REGISTRADO', 'Retiro', retiroId, null, r);
-  return { retiroId };
 }
 
 function anularEgreso_(ctx, datos, tabla, refTipo) {
@@ -186,26 +193,6 @@ function listarEgresos_(ctx, datos, tabla) {
 
 function sumarVigentes_(filas) {
   return pesos_(filas.filter((f) => f.estado === 'CONFIRMADO').reduce((a, f) => a + cent_(f.importe), 0));
-}
-
-/** Acumulado, período filtrado y serie mensual por socio, con la diferencia entre el que más y el que menos retiró. */
-function listarRetiros_(ctx, datos) {
-  const r = listarEgresos_(ctx, datos, 'Retiros');
-  const todos = ctx.db.filas('Retiros');
-  const periodo = filtrarFechas_(todos, datos);
-  const meses = [];
-  for (let i = 0, f = ctx.hoy.slice(0, 7); i < 6; i++) { meses.unshift(f); f = sumarDias_(f + '-01', -1).slice(0, 7); }
-  r.socios = ctx.config.socios.filter((s) => s.activo || todos.some((x) => x.socioId === s.id)).map((s) => {
-    const suyos = (l) => l.filter((x) => x.socioId === s.id);
-    return {
-      socio: s.nombre, acumulado: sumarVigentes_(suyos(todos)), periodo: sumarVigentes_(suyos(periodo)),
-      meses: meses.map((m) => sumarVigentes_(suyos(todos).filter((x) => x.fecha.slice(0, 7) === m)))
-    };
-  });
-  const brecha = (k) => { const v = r.socios.map((s) => cent_(s[k])); return v.length > 1 ? pesos_(Math.max.apply(null, v) - Math.min.apply(null, v)) : 0; };
-  r.diferencia = { acumulado: brecha('acumulado'), periodo: brecha('periodo') };
-  r.meses = meses;
-  return r;
 }
 
 /* ---- Inicio ---- */
@@ -248,7 +235,7 @@ function resumen_(ctx) {
     const alertas = activos.map((p) => {
       const s = ctx.db.porId('Stock', p.productoId);
       const stock = s ? s.cantidad : 0;
-      return { nombre: p.nombre, stock, situacion: situacionStock_(p, stock) };
+      return { nombre: p.nombre, stock, situacion: situacionStock_(p, stock, s ? ctx.config.inventario.umbralGeneral : null) };
     });
     const conPrecio = {};
     ctx.db.filas('Presentaciones').forEach((x) => { if (x.precio !== null && x.estado === 'ACTIVO') conPrecio[x.productoId] = true; });

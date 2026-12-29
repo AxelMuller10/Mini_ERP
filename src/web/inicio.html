@@ -2,27 +2,33 @@
 /* Arranque, ingreso y navegación. */
 const VISTAS = {
   inicio: { t: 'Inicio', fn: vistaInicio },
-  vender: { t: 'Nueva venta', permiso: ['ventas.crear', 'productos.ver'], fn: vistaVender },
-  ventas: { t: 'Ventas', permiso: ['ventas.ver'], fn: vistaVentas },
+  ventas: { t: 'Ventas', alguno: ['ventas.ver', 'ventas.crear'], fn: vistaVentas },
+  ingresos: { t: 'Ingresos', permiso: ['ingresos.ver'], fn: vistaIngresos },
+  inventarios: { t: 'Inventarios', permiso: ['productos.ver'], fn: vistaInventarios },
   productos: { t: 'Productos', permiso: ['productos.ver'], fn: vistaProductos },
   clientes: { t: 'Clientes', permiso: ['clientes.ver'], fn: vistaClientes },
+  proveedores: { t: 'Proveedores', permiso: ['ingresos.ver'], fn: vistaProveedores },
   caja: { t: 'Caja', permiso: ['caja.ver'], fn: vistaCaja },
   gastos: { t: 'Gastos', permiso: ['gastos.gestionar'], fn: vistaGastos },
-  retiros: { t: 'Retiros de socios', permiso: ['retiros.gestionar'], fn: vistaRetiros },
+  socios: { t: 'Socios', permiso: ['retiros.gestionar'], fn: vistaSocios },
+  kpis: { t: 'KPIs', permiso: ['kpis.ver'], fn: vistaKpis },
   usuarios: { t: 'Usuarios', permiso: ['usuarios.administrar'], fn: vistaUsuarios },
   configuracion: { t: 'Configuración', permiso: ['config.administrar'], fn: vistaConfiguracion },
-  auditoria: { t: 'Auditoría', permiso: ['auditoria.ver'], fn: vistaAuditoria },
   plataforma: { t: 'Plataforma', plataforma: true, fn: vistaPlataforma },
+  auditoria: { t: 'Auditoría', plataforma: true, fn: vistaAuditoria },
   promociones: { oculta: true, padre: 'productos', permiso: ['promociones.editar', 'productos.ver'], fn: vistaPromociones },
-  arqueos: { oculta: true, padre: 'caja', permiso: ['caja.ver'], fn: vistaArqueos },
   importar: { oculta: true, padre: 'productos', permiso: ['productos.editar'], fn: vistaImportar },
-  recuento: { oculta: true, padre: 'productos', permiso: ['stock.ajustar'], fn: vistaRecuento },
-  movimientos: { oculta: true, padre: 'productos', permiso: ['productos.ver'], fn: vistaMovimientos }
+  etiquetas: { oculta: true, padre: 'productos', permiso: ['productos.ver', 'codigos.vincular'], fn: vistaEtiquetas },
+  arqueos: { oculta: true, padre: 'caja', permiso: ['caja.ver'], fn: vistaArqueos },
+  alertas: { oculta: true, padre: 'inventarios', permiso: ['productos.ver'], fn: vistaAlertas },
+  lotes: { oculta: true, padre: 'inventarios', permiso: ['productos.ver'], fn: vistaLotes },
+  recuento: { oculta: true, padre: 'inventarios', permiso: ['stock.ajustar'], fn: vistaRecuento },
+  movimientos: { oculta: true, padre: 'inventarios', permiso: ['productos.ver'], fn: vistaMovimientos }
 };
 function puedeVer(id) {
   const v = VISTAS[id];
   if (v.plataforma) return E.contexto.esPlataforma;
-  return !!E.empresa && (v.permiso || []).every(puede);
+  return !!E.empresa && (v.permiso || []).every(puede) && (!v.alguno || v.alguno.some(puede));
 }
 
 let turno = 0;
@@ -45,7 +51,7 @@ async function ir(id) {
 }
 
 function aplicarMarca() {
-  const m = E.config ? E.config.marca : { colorPrimario: '#17494d', colorSecundario: '#b4552d' };
+  const m = E.config ? E.config.marca : { colorPrimario: '#141b2d', colorSecundario: '#14968a' };
   const luz = (hex) => { const [r, g, b] = [1, 3, 5].map((i) => { const v = parseInt(hex.slice(i, i + 2), 16) / 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
   const s = document.documentElement.style;
   s.setProperty('--marca', m.colorPrimario);
@@ -59,9 +65,9 @@ function armarMarco() {
   const c = E.contexto;
   const selector = c.empresas.length > 1 ? h('select', { 'aria-label': 'Empresa activa' }, c.empresas.map((e) => h('option', { value: e.empresaId }, e.nombre))) : null;
   if (selector) { selector.value = E.empresa.empresaId; selector.addEventListener('change', () => elegirEmpresa(selector.value)); }
-  const lateral = h('nav', { class: 'lateral', 'aria-label': 'Principal' }, h('div', { class: 'identidad' }, 'Gestión comercial'), selector,
+  const lateral = h('nav', { class: 'lateral', 'aria-label': 'Principal' }, h('div', { class: 'producto-runo' }, h('img', { src: RUNO.icono, alt: '' }), RUNO.nombre), h('div', { class: 'identidad' }, 'Plataforma'), selector,
     Object.entries(VISTAS).filter(([id, v]) => !v.oculta && puedeVer(id)).map(([id, v]) => h('button', { type: 'button', 'data-v': id, onclick: () => ir(id) }, v.t)),
-    h('div', { class: 'pie' }, h('p', {}, E.empresa ? E.empresa.usuarioNombre : ''), h('p', {}, c.email), E.token ? h('button', { type: 'button', onclick: salir }, 'Salir') : null, h('p', {}, 'Versión ' + INICIO.version)));
+    h('div', { class: 'pie' }, h('p', {}, E.empresa ? E.empresa.usuarioNombre : ''), h('p', {}, c.email), E.token ? h('button', { type: 'button', onclick: salir }, 'Salir') : null, h('p', {}, 'RUNO ERP ' + INICIO.version)));
   document.getElementById('app').replaceChildren(h('div', { class: 'marco' }, lateral, h('div', {},
     h('div', { class: 'barra' }, h('button', { type: 'button', onclick: () => lateral.classList.add('abierto') }, 'Menú'), h('span', {})), h('main', {}))));
   lateral.addEventListener('keydown', (e) => { if (e.key === 'Escape') lateral.classList.remove('abierto'); });
@@ -94,7 +100,7 @@ const aHex = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2,
 async function mostrarIngreso(mensaje) {
   document.querySelectorAll('dialog').forEach((d) => d.close());
   const lugar = h('div', {}, h('p', { class: 'tenue' }, 'Preparando el ingreso…'));
-  document.getElementById('app').replaceChildren(h('div', { class: 'ingreso' }, h('div', { class: 'panel' }, h('h1', {}, 'Gestión comercial'), mensaje ? h('p', { role: 'alert' }, mensaje) : null, lugar)));
+  document.getElementById('app').replaceChildren(h('div', { class: 'ingreso' }, h('div', { class: 'panel' }, h('h1', { style: 'margin:0' }, h('img', { class: 'logo-ingreso', src: RUNO.logo, alt: RUNO.nombre })), h('p', { class: 'lema', lang: 'en' }, RUNO.lema), mensaje ? h('p', { role: 'alert' }, mensaje) : null, lugar)));
   try {
     const verificador = aHex(crypto.getRandomValues(new Uint8Array(32)));
     const desafio = aHex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verificador)));

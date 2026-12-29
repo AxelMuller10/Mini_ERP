@@ -1,14 +1,30 @@
 /** Prueba de punta a punta en Chrome contra el simulador. Uso: node test/interfaz.prueba.js [carpeta de capturas] [csv a importar] [logo] */
 const assert = require('node:assert/strict');
 const fs = require('fs');
+const os = require('os');
+const path = require('path');
 const { chromium } = require('playwright');
 const { e, servidor, cortarProxima, conDemora } = require('../tools/servidor-local');
 
 const [, , salida, csv, logo] = process.argv;
+
+/** Video de cámara simulada con un código de barras real, dibujado barra por barra (EAN-13 del estándar GS1). */
+const CODIGO = '4006381333931';
+const VIDEO = path.join(os.tmpdir(), 'runo-camara.y4m');
+function grabarCamara() {
+  const L = ['0001101', '0011001', '0010011', '0111101', '0100011', '0110001', '0101111', '0111011', '0110111', '0001011'];
+  const R = L.map((x) => x.replace(/./g, (b) => (b === '1' ? '0' : '1'))), G = R.map((x) => [...x].reverse().join(''));
+  const m = '101' + [...CODIGO.slice(1, 7)].map((d, i) => ('LGLLGG'[i] === 'L' ? L : G)[d]).join('') + '01010' + [...CODIGO.slice(7)].map((d) => R[d]).join('') + '101';
+  const an = 640, al = 480, y = Buffer.alloc(an * al, 235);
+  for (let f = 140; f < 340; f++) for (let i = 0; i < m.length * 4; i++) if (m[i >> 2] === '1') y[f * an + 130 + i] = 16;
+  const cuadro = Buffer.concat([Buffer.from('FRAME\n'), y, Buffer.alloc((an * al) / 2, 128)]);
+  fs.writeFileSync(VIDEO, Buffer.concat([Buffer.from(`YUV4MPEG2 W${an} H${al} F10:1 Ip A1:1 C420jpeg\n`), cuadro, cuadro, cuadro]));
+}
+grabarCamara();
 (async () => {
   await new Promise((r) => servidor.listen(0, '127.0.0.1', r));
   const url = 'http://127.0.0.1:' + servidor.address().port + '/';
-  const nav = await chromium.launch({ executablePath: process.env.CHROME || undefined });
+  const nav = await chromium.launch({ executablePath: process.env.CHROME || undefined, args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--use-file-for-fake-video-capture=' + VIDEO] });
   const errores = [];
   const abrir = async (como, tam) => {
     const ctx = await nav.newContext({ viewport: tam, locale: 'es-AR' });
@@ -39,11 +55,22 @@ const [, , salida, csv, logo] = process.argv;
   await menu(a, 'Productos');
   await a.click('text=Importar');
   await a.fill('textarea', csv ? fs.readFileSync(csv, 'utf8') : 'Nombre;Marca;Categoría;Precio;Presentación;Equivalencia\nDemo cola;Demo;Bebidas;1.000,50;Pack x6;6\nDemo agua;Demo;Bebidas;500;;');
-  await a.click('text=Revisar');
+  await a.click('button:text-is("Revisar")');
   await a.waitForSelector('text=/Revisión: \\d+ listos, 0 con errores/');
   await foto(a, '01-importar');
   await a.click('text=/^Importar \\d+ productos/');
   await a.waitForSelector('main h1:text-is("Productos")');
+  const cargados = e.g.tabla(e.ssA, 'Productos').length;
+  await a.waitForSelector('td:has-text("Sin código")');
+  if (csv) {
+    // Repetir la importación no duplica nada
+    const cats = e.g.tabla(e.ssA, 'Categorias').map((c) => c.nombre).sort();
+    assert.deepEqual(cats, ['Bebidas', 'Comestibles', 'Limpieza', 'Quesos y salames']);
+    assert.equal(e.g.tabla(e.ssA, 'Stock').length, 0);
+    await a.click('text=Importar'); await a.fill('textarea', fs.readFileSync(csv, 'utf8')); await a.click('button:text-is("Revisar")');
+    await a.waitForSelector('text=/Revisión: 0 listos, 0 con errores, ' + cargados + ' ya cargados/');
+    await menu(a, 'Productos');
+  }
   if (!csv) {
     // Producto y recuento por pantalla
     await a.click('text=Nuevo producto');
@@ -54,15 +81,92 @@ const [, , salida, csv, logo] = process.argv;
     await a.click('dialog >> text=Guardar');
     await a.waitForSelector('td:has-text("Demo queso")');
   }
-  await a.click('text=Recuento');
+  await menu(a, 'Inventarios');
+  await a.click('main >> button:text-is("Recuento")');
   const cajas = a.locator('td input');
   await cajas.first().waitFor();
   await cajas.nth(0).fill('24'); await cajas.nth(1).fill('10,5');
   await foto(a, '02-recuento');
   await a.click('text=Guardar recuento');
-  await a.waitForSelector('main h1:text-is("Productos")');
+  await a.waitForSelector('main h1:text-is("Inventarios")');
   assert.equal(e.g.tabla(e.ssA, 'MovStock').length, 2);
-  await foto(a, '03-productos'); await sinDesborde(a, 'productos');
+  await foto(a, '03-inventarios'); await sinDesborde(a, 'inventarios');
+
+  // Códigos: generar uno interno, verlo dibujado y volver a leer lo dibujado con el lector real
+  await menu(a, 'Productos');
+  await a.locator('tbody tr').first().click();
+  await a.click('text=Generar código interno');
+  await a.waitForSelector('dialog .muestra svg');
+  const interno = (await a.getAttribute('dialog .muestra svg', 'aria-label')).replace('Código ', '');
+  assert.match(interno, /^20\d{11}$/);
+  const leer = (cod) => a.evaluate(async (c) => {
+    const s = dibujarCodigo(c, 60); s.setAttribute('width', 460); s.setAttribute('height', 120); s.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+    const i = new Image(); i.src = 'data:image/svg+xml,' + encodeURIComponent(s.outerHTML); await i.decode();
+    const k = h('canvas', { width: 500, height: 160 }), x = k.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, 500, 160); x.drawImage(i, 20, 20);
+    return (await lectorCodigos())(k);
+  }, cod);
+  for (const c of [interno, CODIGO, 'MILLER-08/b', '036000291452']) assert.equal((await leer(c)).replace(/^0(?=\d{12}$)/, ''), c, 'lectura de ' + c);
+  await foto(a, '03b-codigo');
+  await a.click('dialog .cerrar');
+  await a.click('text=Etiquetas');
+  await a.locator('td input').first().fill('4');
+  await a.evaluate(() => { window.print = () => { window.impreso = document.getElementById('impresion').innerHTML; }; });
+  await a.click('main >> button:text-is("Imprimir")');
+  await a.waitForFunction(() => (window.impreso || '').split('<path').length === 5);
+  await a.emulateMedia({ media: 'print' }); await foto(a, '03c-etiquetas'); await a.emulateMedia({ media: null });
+
+  // Alertas: probar antes de guardar
+  await menu(a, 'Inventarios'); await a.click('main >> button:text-is("Alertas")');
+  await a.getByLabel('Umbral general').fill('12');
+  await a.waitForSelector('text=1 producto avisaría');
+  await a.click('main >> button:text-is("Guardar")'); await a.waitForSelector('text=Alertas guardadas.'); await foto(a, '03d-alertas');
+
+  // Ingreso: la cámara lee un código desconocido, se vincula a un producto y suma stock; sin saldo, pide confirmar
+  await menu(a, 'Ingresos');
+  await a.click('text=Escanear código');
+  const [cam] = await Promise.all([a.context().waitForEvent('page'), a.click('dialog >> text=Abrir cámara')]);
+  cam.on('pageerror', (x) => errores.push('escáner: ' + x));
+  await cam.waitForSelector('#estado b:has-text("Código sin registrar")');
+  await foto(cam, '03e-escaner');
+  await a.waitForSelector('dialog .lectura.ojo:has-text("' + CODIGO + '")');
+  await cam.click('#listo');
+  await a.waitForSelector('dialog h2:has-text("Código sin registrar")');
+  await foto(a, '03f-vincular');
+  await a.locator('dialog .resultados button').nth(1).click();
+  await a.getByLabel('Suma por lectura').fill('6');
+  await a.click('dialog footer >> text=Vincular');
+  await a.waitForSelector('main .linea');
+  assert.equal(await a.locator('main .linea input').first().inputValue(), '6');
+  await a.getByLabel('Costo de cada una').fill('100');
+  await a.click('text=Agregar gasto'); await a.getByLabel('Importe del gasto adicional').fill('60');
+  await foto(a, '03g-ingreso'); await sinDesborde(a, 'ingresos');
+  await a.click('text=Confirmar ingreso');
+  await a.waitForSelector('dialog h2:has-text("Saldo insuficiente")');
+  await foto(a, '03h-saldo');
+  await a.click('text=Registrar igual');
+  await a.waitForSelector('dialog >> text=NO FISCAL');
+  await foto(a, '03i-ingreso-registrado');
+  await a.click('dialog .cerrar');
+  assert.equal(e.g.tabla(e.ssA, 'IngresosDetalle')[0].costoFinalBase, 110);
+  assert.equal(e.g.tabla(e.ssA, 'CodigosBarras').filter((c) => String(c.codigo) === CODIGO)[0].cantidad, 6);
+  assert.ok(e.g.tabla(e.ssA, 'Auditoria').some((x) => x.accion === 'EGRESO_SIN_SALDO'));
+  // La misma lectura en Ventas, por foto y por lector USB
+  await menu(a, 'Ventas');
+  await a.fill('input[type=search]', CODIGO); await a.press('input[type=search]', 'Enter');
+  await a.waitForSelector('main .linea');
+  assert.equal(await a.locator('main .linea input').first().inputValue(), '6');
+  const lamina = await a.evaluate((c) => new Promise((ok) => { const s = dibujarCodigo(c, 60); s.setAttribute('width', 700); s.setAttribute('height', 300); s.setAttribute('xmlns', 'http://www.w3.org/2000/svg'); const i = new Image(); i.onload = () => { const k = h('canvas', { width: 1200, height: 900 }), x = k.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, 1200, 900); x.drawImage(i, 250, 300); ok(k.toDataURL('image/png').split(',')[1]); }; i.src = 'data:image/svg+xml,' + encodeURIComponent(s.outerHTML); }), CODIGO);
+  await a.click('text=Escanear código');
+  await a.setInputFiles('dialog input[type=file]', { name: 'foto.png', mimeType: 'image/png', buffer: Buffer.from(lamina, 'base64') });
+  await a.waitForSelector('dialog .lectura.bien:has-text("Cantidad: 12")');
+  await foto(a, '03j-venta-escaner');
+  await a.click('dialog footer >> text=Listo');
+  // Venta por kg de algo que se lleva por unidad (o al revés), con el peso indicado en el momento
+  const unidad = a.locator('main .linea select').first();
+  await unidad.selectOption('alt');
+  await a.getByLabel(/^Kg por unidad de/).fill('0,5');
+  await a.waitForSelector('main .linea >> text=/c\\/u · (6|24) (unidades|kg)/');
+  await foto(a, '03k-venta-alternativa');
 
   // Cliente con límite
   await menu(a, 'Clientes');
@@ -75,7 +179,11 @@ const [, , salida, csv, logo] = process.argv;
   // Venta en celular como operador, con aviso de límite y doble clic
   const o = await abrir('operador', { width: 390, height: 844 });
   await foto(o, '10-inicio-celular'); await sinDesborde(o, 'inicio celular');
-  await menu(o, 'Nueva venta');
+  assert.deepEqual(await o.$$eval('.lateral button[data-v]', (l) => l.map((b) => b.textContent)), ['Inicio', 'Ventas', 'Inventarios', 'Productos', 'Clientes']);
+  await menu(o, 'Inventarios'); await o.waitForSelector('main h1:text-is("Inventarios")');
+  assert.equal(await o.locator('main >> button:text-is("Recuento")').count(), 0);
+  await foto(o, '10b-inventarios-celular'); await sinDesborde(o, 'inventarios celular');
+  await menu(o, 'Ventas');
   await o.waitForSelector('.resultados button');
   await o.locator('.resultados button:not(:disabled)').first().click();
   await o.click('button[aria-label=Sumar]');
@@ -91,17 +199,16 @@ const [, , salida, csv, logo] = process.argv;
   conDemora(0);
   assert.equal(ventas().length, 1);
   await foto(o, '13-comprobante-celular');
-  assert.equal(await o.locator('.lateral button:text-is("Retiros de socios")').count(), 0);
   await o.click('dialog .cerrar');
 
   // Corte de red después de grabar: queda pendiente, sobrevive a la recarga y al reintentar no duplica
   await a.bringToFront();
-  await menu(a, 'Nueva venta');
+  await menu(a, 'Ventas');
   await a.waitForSelector('.resultados button');
   await a.locator('.resultados button:not(:disabled)').nth(1).click();
   await a.locator('.descuento select').selectOption('PORCENTAJE');
   await a.locator('.descuento input').fill('7,5');
-  await a.click('summary');
+  await a.click('main summary');
   await a.getByLabel('Descuento global').fill('3');
   await a.click('text=Agregar otro medio');
   const total = ventas().length;
@@ -137,7 +244,7 @@ const [, , salida, csv, logo] = process.argv;
   await a.click('dialog >> text=Guardar');
   await a.waitForSelector('td:has-text("Combo demo")');
   await foto(a, '05c-promociones');
-  await menu(a, 'Nueva venta');
+  await menu(a, 'Ventas');
   await a.waitForSelector('.resultados button');
   await a.locator('.resultados button', { hasText: 'Combo demo' }).click();
   await a.fill('input[type=search]', [prod.nombre, prod.marca].filter(Boolean).join(' '));
@@ -191,12 +298,22 @@ const [, , salida, csv, logo] = process.argv;
   await a.getByLabel('Concepto').fill('Nafta demo'); await a.getByLabel('Importe').fill('1.500,50');
   await a.click('dialog >> text=Guardar');
   await a.waitForSelector('td:has-text("1.500,50")');
-  await menu(a, 'Retiros de socios');
+  await menu(a, 'Socios');
+  await a.click('text=Registrar aporte');
+  await a.getByLabel('Importe total').fill('100.000,01');
+  const partes = a.locator('dialog td input');
+  await partes.nth(0).fill('70'); await a.waitForSelector('text=Falta asignar 30 %.');
+  await partes.nth(1).fill('30'); await a.waitForSelector('text=La división cierra.');
+  await foto(a, '06b-aporte');
+  await a.click('dialog >> text=Guardar');
+  await a.waitForSelector('td:has-text("70.000,01")');
+  assert.deepEqual(e.g.tabla(e.ssA, 'Aportes').map((x) => x.importe), [70000.01, 30000]);
   await a.click('text=Registrar retiro');
   await a.getByLabel('Importe').fill('2000');
   await a.click('dialog >> text=Guardar');
-  await a.waitForSelector('td:has-text("Efectivo")');
-  await foto(a, '07-retiros');
+  await a.waitForSelector('text=Guardado.');
+  await a.waitForFunction(() => /2\.000,00/.test(document.querySelector('main').textContent));
+  await foto(a, '07-socios');
 
   // Anulación desde el historial
   await menu(a, 'Ventas');
@@ -206,19 +323,39 @@ const [, , salida, csv, logo] = process.argv;
   await a.click('dialog footer >> text=Anular');
   await a.waitForSelector('.marca:has-text("Anulada")');
 
-  for (const v of ['Caja', 'Usuarios', 'Configuración', 'Auditoría', 'Inicio']) {
+  for (const v of ['Caja', 'Proveedores', 'KPIs', 'Ventas', 'Usuarios', 'Configuración', 'Inicio']) {
     await menu(a, v);
     await a.waitForSelector(`main h1`); await a.waitForSelector('.cargando', { state: 'detached' });
     await foto(a, '08-' + v); await sinDesborde(a, v);
     assert.equal(await a.locator('.aviso.mal').count(), 0, v);
   }
+  // Exportar respeta el filtro y no deja fórmulas
+  await menu(a, 'Ventas');
+  await a.getByLabel('Estado').selectOption('ANULADA');
+  await a.waitForSelector('text=/Ventas vigentes: 0/');
+  const [baja] = await Promise.all([a.waitForEvent('download'), a.click('text=Exportar a Excel (CSV)')]);
+  const planilla = fs.readFileSync(await baja.path(), 'utf8');
+  assert.equal(planilla.split('\r\n').length, 1 + ventas().filter((v) => v.estado === 'ANULADA').length);
+  assert.equal(await a.evaluate(() => celdaCsv('=HYPERLINK("x")')), '"\'=HYPERLINK(""x"")"');
+  assert.equal(await a.evaluate(() => celdaCsv('$\u00a01.234,50')), '1234,50');
+  await a.evaluate(() => { window.print = () => { window.impreso = document.getElementById('impresion').textContent; }; });
+  await a.click('text=Imprimir o guardar PDF');
+  await a.waitForFunction(() => /Estado: Anuladas/.test(window.impreso || ''));
+  // El dueño no ve la plataforma; el Super Admin sí, y puede respaldar y restaurar
+  assert.equal(await a.locator('.lateral button:text-is("Auditoría"), .lateral button:text-is("Plataforma")').count(), 0);
+  const s = await abrir('plataforma', { width: 1280, height: 850 });
+  await menu(s, 'Plataforma'); await s.locator('tr:has-text("los-millers") >> text=Respaldar').click();
+  await s.waitForSelector('.marca:has-text("Verificado")'); await foto(s, '09b-plataforma'); await sinDesborde(s, 'plataforma');
+  await s.locator('button:text-is("Restaurar")').first().click(); await s.click('dialog footer >> text=Restaurar');
+  await s.waitForSelector('text=Stock y movimientos coinciden.'); await s.click('dialog .cerrar');
+  await menu(s, 'Auditoría'); await s.waitForSelector('td:has-text("empresa restaurada")'); await foto(s, '09c-auditoria'); await sinDesborde(s, 'auditoría');
   await menu(a, 'Usuarios');
   await a.click('td:has-text("Empleado")');
   await foto(a, '09-permisos');
   await a.click('dialog >> text=Guardar');
   await a.waitForSelector('text=Guardado.');
   await a.setViewportSize({ width: 390, height: 844 });
-  for (const v of ['Productos', 'Clientes', 'Caja', 'Retiros de socios', 'Ventas', 'Auditoría']) {
+  for (const v of ['Productos', 'Clientes', 'Caja', 'Socios', 'Ventas', 'Ingresos', 'KPIs']) {
     await menu(a, v); await a.waitForSelector('.cargando', { state: 'detached' }); await foto(a, '20-' + v); await sinDesborde(a, v + ' celular');
   }
   // Salir y pantalla de ingreso real

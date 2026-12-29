@@ -107,6 +107,21 @@ function repartir_(totalCent, bases) {
   return partes.map((p) => p.piso);
 }
 
+/** Un mismo código puede leerse como UPC-A (12 dígitos) o EAN-13 con cero adelante. Se comparte con el navegador. */
+function codigoNormal_(v) {
+  const s = String(v === null || v === undefined ? '' : v).trim();
+  return /^0\d{12}$/.test(s) ? s.slice(1) : s;
+}
+
+/**
+ * Operar un producto por kg en unidades sueltas, o al revés. kg = peso de una unidad.
+ * Devuelve cuántas unidades base representa 1 de la unidad alternativa, o null si no corresponde o falta el peso.
+ */
+function equivalencia_(unidadBase, kg) {
+  if (!(kg > 0)) return null;
+  return unidadBase === 'kg' ? kg : unidadBase === 'unidad' ? redondear_(1 / kg, 6) : null;
+}
+
 /* ---- Fechas comerciales (AAAA-MM-DD en la zona de la empresa) ---- */
 
 function sumarDias_(fecha, dias) {
@@ -121,7 +136,7 @@ function normalizar_(s) {
 
 function paginar_(filas, datos) {
   const pagina = numero_(datos.pagina, 'Página', { min: 1, decimales: 0 }) || 1;
-  const tam = 50;
+  const tam = datos.todo === true ? 5000 : 50; // todo: exportaciones
   return { total: filas.length, pagina, paginas: Math.max(1, Math.ceil(filas.length / tam)), filas: filas.slice((pagina - 1) * tam, pagina * tam) };
 }
 

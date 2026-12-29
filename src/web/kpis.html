@@ -1,0 +1,149 @@
+<script>
+/* Indicadores. Los gráficos se dibujan acá mismo en SVG, sin librerías ni servicios externos. */
+const fCorto = new Intl.NumberFormat('es-AR', { notation: 'compact', maximumFractionDigits: 1 });
+const svg = (tag, attrs, ...hijos) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [k, v] of Object.entries(attrs || {})) e.setAttribute(k, v); e.append(...hijos.filter((x) => x !== null)); return e; };
+
+/** Escala con cortes redondos. */
+function escala(min, max) {
+  if (min === max) max = min + 1;
+  const bruto = (max - min) / 4, mag = 10 ** Math.floor(Math.log10(bruto));
+  const paso = [1, 2, 2.5, 5, 10].find((x) => x * mag >= bruto) * mag;
+  const desde = Math.floor(min / paso) * paso, hasta = Math.ceil(max / paso) * paso;
+  return { desde, hasta, cortes: Array.from({ length: Math.round((hasta - desde) / paso) + 1 }, (_, i) => desde + i * paso) };
+}
+
+/**
+ * Líneas o columnas agrupadas, con un solo eje, detalle al pasar o tocar y tabla equivalente.
+ * series: [{ nombre, color, valores, guion }]; etiquetas: textos cortos; detalles: textos largos.
+ */
+function grafico(tipo, titulo, etiquetas, detalles, series) {
+  const caja = h('div', { class: 'grafico', tabindex: 0, role: 'img', 'aria-label': titulo + '. Usá las flechas para recorrer los valores.' });
+  const globo = h('div', { class: 'globo', hidden: true });
+  const todos = series.flatMap((s) => s.valores);
+  const e = escala(Math.min(0, ...todos), Math.max(0, ...todos));
+  let actual = -1, mostrar = () => {};
+  const dibujar = () => {
+    const W = caja.clientWidth, H = 240;
+    if (!W) return;
+    const izq = 58, der = 8, arr = 10, aba = 26, an = W - izq - der, n = etiquetas.length;
+    const y = (v) => arr + (H - arr - aba) * (1 - (v - e.desde) / (e.hasta - e.desde));
+    const paso = an / n, x = (i) => izq + paso * (i + 0.5);
+    const s = svg('svg', { viewBox: `0 0 ${W} ${H}`, height: H, 'aria-hidden': 'true' });
+    e.cortes.forEach((c) => s.append(svg('line', { class: 'eje', x1: izq, x2: W - der, y1: y(c), y2: y(c) }), svg('text', { x: izq - 8, y: y(c) + 4, 'text-anchor': 'end' }, fCorto.format(c))));
+    const cada = Math.ceil(n / Math.max(2, Math.floor(an / 58)));
+    etiquetas.forEach((t, i) => { if (i % cada === 0) s.append(svg('text', { x: x(i), y: H - 6, 'text-anchor': 'middle' }, t)); });
+    const guia = svg('line', { class: 'eje', y1: arr, y2: H - aba, style: 'visibility:hidden;stroke:var(--tenue)' });
+    s.append(guia);
+    const puntos = [];
+    // En pantallas angostas las columnas quedarían de un píxel: se dibuja como líneas.
+    const ancho = Math.min(24, (paso * 0.7) / series.length - 2);
+    if (tipo === 'lineas' || ancho < 3) {
+      series.forEach((z) => {
+        s.append(svg('path', { d: z.valores.map((v, i) => (i ? 'L' : 'M') + x(i) + ' ' + y(v)).join(''), style: `fill:none;stroke:var(${z.color});stroke-width:2;stroke-linejoin:round;stroke-linecap:round` + (z.guion ? ';stroke-dasharray:5 5' : '') }));
+        const p = svg('circle', { r: n === 1 ? 5 : 4.5, style: `fill:var(${z.color});stroke:var(--panel);stroke-width:2;visibility:${n === 1 ? 'visible' : 'hidden'}`, cx: x(0), cy: y(z.valores[0]) });
+        s.append(p); puntos.push([p, z]);
+      });
+    } else {
+      series.forEach((z, k) => z.valores.forEach((v, i) => {
+        if (!v) return;
+        const x0 = x(i) + (k - series.length / 2) * (ancho + 2) + 1, a = y(0), b = y(v), r = Math.min(4, Math.abs(a - b), ancho / 2), q = v > 0 ? 1 : -1;
+        s.append(svg('path', { d: `M${x0} ${a}V${b + r * q}Q${x0} ${b} ${x0 + r} ${b}H${x0 + ancho - r}Q${x0 + ancho} ${b} ${x0 + ancho} ${b + r * q}V${a}Z`, style: `fill:var(${z.color})` }));
+      }));
+    }
+    s.append(svg('line', { x1: izq, x2: W - der, y1: y(0), y2: y(0), style: 'stroke:var(--tenue);stroke-width:1' }));
+    mostrar = (i) => {
+      actual = i;
+      const no = i < 0;
+      globo.hidden = no; guia.style.visibility = no ? 'hidden' : 'visible';
+      puntos.forEach(([p, z]) => { if (n > 1) p.style.visibility = no ? 'hidden' : 'visible'; if (!no) { p.setAttribute('cx', x(i)); p.setAttribute('cy', y(z.valores[i])); } });
+      if (no) return;
+      guia.setAttribute('x1', x(i)); guia.setAttribute('x2', x(i));
+      globo.replaceChildren(h('b', {}, detalles[i]), ...series.map((z) => h('div', {}, z.nombre + ': ' + dinero(z.valores[i]))));
+      globo.style.left = Math.max(0, Math.min(W - globo.offsetWidth, x(i) < W / 2 ? x(i) + 10 : x(i) - globo.offsetWidth - 10)) + 'px';
+    };
+    s.addEventListener('pointermove', (ev) => { const r = s.getBoundingClientRect(); const i = Math.floor((ev.clientX - r.left - izq) / paso); mostrar(Math.max(0, Math.min(n - 1, i))); });
+    s.addEventListener('pointerleave', (ev) => { if (ev.pointerType === 'mouse') mostrar(-1); });
+    caja.replaceChildren(s, globo);
+  };
+  caja.addEventListener('keydown', (ev) => { const d = { ArrowRight: 1, ArrowLeft: -1 }[ev.key]; if (d) { ev.preventDefault(); mostrar(Math.max(0, Math.min(etiquetas.length - 1, actual + d))); } });
+  caja.addEventListener('blur', () => mostrar(-1));
+  new ResizeObserver(dibujar).observe(caja);
+  const t = () => tabla([{ t: 'Período', v: (i) => detalles[i] }, ...series.map((z) => ({ t: z.nombre, der: true, v: (i) => dinero(z.valores[i]) }))], etiquetas.map((_, i) => i));
+  return h('div', {}, series.length > 1 ? h('ul', { class: 'refs' }, series.map((z) => h('li', {}, h('i', { style: `background:var(${z.color})` }), z.nombre))) : null, caja, h('details', {}, h('summary', {}, 'Ver como tabla'), t(), exportarTabla(titulo, t)));
+}
+
+/** Barras horizontales con nombre y valor a la vista. */
+function barras(filas, valor, texto, nombre) {
+  if (!filas.length) return h('div', { class: 'vacio' }, 'Sin datos en este período.');
+  const max = Math.max(...filas.map(valor));
+  return h('div', { class: 'barrasH' }, filas.map((f) => h('div', {}, h('span', {}, nombre(f)), h('span', { class: 'num' }, texto(f)), h('div', { class: 'riel' }, h('i', { style: 'width:' + Math.max(0, (valor(f) / max) * 100) + '%' })))));
+}
+
+const PERIODOS = [{ id: 'MES', nombre: 'Este mes' }, { id: '7', nombre: 'Últimos 7 días' }, { id: '30', nombre: 'Últimos 30 días' }, { id: 'ANTERIOR', nombre: 'Mes anterior' }, { id: '90', nombre: 'Últimos 90 días' }, { id: 'ANIO', nombre: 'Este año' }, { id: 'OTRO', nombre: 'Elegir fechas' }];
+function rangoDe(id) {
+  const hoy = hoyLocal();
+  const mover = (f, d) => { const x = new Date(f + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + d); return x.toISOString().slice(0, 10); };
+  if (id === 'MES') return { desde: hoy.slice(0, 8) + '01', hasta: hoy };
+  if (id === 'ANIO') return { desde: hoy.slice(0, 5) + '01-01', hasta: hoy };
+  if (id === 'ANTERIOR') { const fin = mover(hoy.slice(0, 8) + '01', -1); return { desde: fin.slice(0, 8) + '01', hasta: fin }; }
+  return { desde: mover(hoy, 1 - Number(id)), hasta: hoy };
+}
+
+async function vistaKpis(main) {
+  const categorias = puede('productos.ver') ? (await catalogo()).categorias.filter((c) => !c.padreId) : [];
+  const f = formulario([{ k: 'periodo', t: 'Período', tipo: 'select', opciones: PERIODOS }, { k: 'desde', t: 'Desde', tipo: 'fecha' }, { k: 'hasta', t: 'Hasta', tipo: 'fecha' }, { k: 'categoriaId', t: 'Categoría', tipo: 'select', vacio: 'Todas', opciones: categorias.map((c) => ({ id: c.categoriaId, nombre: c.nombre })) }, { k: 'canalId', t: 'Canal', tipo: 'select', vacio: 'Todos', opciones: E.config.canales }], { periodo: '30' });
+  const lugar = h('div', { class: 'kpis' });
+  let vez = 0;
+  const cargar = async () => {
+    const v = f.leer();
+    const otro = v.periodo === 'OTRO';
+    ['desde', 'hasta'].forEach((k) => { f.controles[k].i.closest('label').hidden = !otro; });
+    if (otro && (!v.desde || !v.hasta)) return;
+    const mia = ++vez;
+    lugar.style.opacity = '.5';
+    try {
+      const r = await llamar('kpis.resumen', { ...(otro ? { desde: v.desde, hasta: v.hasta } : rangoDe(v.periodo)), categoriaId: v.categoriaId, canalId: v.canalId });
+      if (mia === vez) lugar.replaceChildren(...pintarKpis(r, v));
+    } catch (e) { if (mia === vez) lugar.replaceChildren(errorCarga(e, cargar)); }
+    if (mia === vez) lugar.style.opacity = '';
+  };
+  f.el.addEventListener('change', cargar);
+  main.replaceChildren(encabezado('KPIs'), h('section', { class: 'panel' }, f.el), lugar);
+  lugar.replaceChildren(h('p', { class: 'cargando' }, 'Calculando…'));
+  await cargar();
+}
+
+function pintarKpis(r, filtros) {
+  const cifra = (t, v, nota, mal) => h('div', { class: 'cifra' }, h('span', {}, t), h('b', { class: mal ? 'mal' : null }, v), h('span', {}, nota));
+  const panel = (t, nota, ...c) => h('section', { class: 'panel' }, h('h2', {}, t), nota ? h('p', { class: 'tenue chico' }, nota) : null, c);
+  const rango = (d, a) => (d === a ? fecha(d) : fecha(d) + ' al ' + fecha(a));
+  const MES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+  const nombreMes = (m) => MES[Number(m.slice(5, 7)) - 1] + ' ' + m.slice(2, 4);
+  const etiquetas = r.serie.map((s) => (r.paso === 'MES' ? nombreMes(s.desde) : s.desde.slice(8) + '/' + s.desde.slice(5, 7)));
+  const detalles = r.serie.map((s) => rango(s.desde, s.hasta));
+  const dif = r.ventas.anterior ? Math.round(((r.ventas.total - r.ventas.anterior) / r.ventas.anterior) * 100) : null;
+  const m = r.margen;
+  const faltanCostos = m && m.ventasSinCosto > 0;
+  const porc = (a, b) => (b ? numero(redondear((a / b) * 100, 1)) + ' %' : '—');
+  const producto = { t: 'Producto', v: (x) => x.producto };
+  const conStock = { t: 'Stock', der: true, v: (x) => cantidadDe(x.stock, x.unidad) };
+  const n = [h('div', { class: 'cifras' }, cifra('Ventas', dinero(r.ventas.total), dif === null ? 'Sin ventas en el período anterior' : (dif >= 0 ? '+' : '−') + numero(Math.abs(dif)) + ' % contra ' + dinero(r.ventas.anterior)), cifra('Operaciones', numero(r.ventas.cantidad), 'Promedio ' + dinero(r.ventas.promedio)),
+    m ? cifra('Margen bruto', m.margen === null ? 'No disponible' : dinero(m.margen), m.margen === null ? 'Ninguna venta tiene costo cargado' : porc(m.margen, m.ventasConCosto) + (faltanCostos ? ' de lo vendido con costo. Parcial' : ' de las ventas')) : null,
+    cifra('Stock para revisar', numero(r.alertas.negativos + r.alertas.criticos), r.alertas.negativos + ' en negativo, ' + r.alertas.criticos + ' bajo mínimo', r.alertas.negativos))];
+  n.push(panel('Ventas por ' + { DIA: 'día', SEMANA: 'semana', MES: 'mes' }[r.paso], 'Del ' + rango(r.desde, r.hasta) + ', comparado con el ' + rango(r.anterior.desde, r.anterior.hasta) + '.', grafico('lineas', 'Ventas por período', etiquetas, detalles, [{ nombre: 'Este período', color: '--s1', valores: r.serie.map((s) => s.actual) }, { nombre: 'Período anterior', color: '--previo', guion: true, valores: r.serie.map((s) => s.anterior) }])));
+  n.push(h('div', { class: 'dos' }, panel('Más vendidos', 'Por importe.', barras(r.top, (x) => x.neto, (x) => dinero(x.neto), (x) => x.producto + ' (' + cantidadDe(x.cantidad, x.unidad) + ')')),
+    h('div', { class: 'columna' }, panel('Por categoría', null, barras(r.categorias, (x) => x.importe, (x) => dinero(x.importe) + ' · ' + porc(x.importe, r.ventas.total), (x) => x.nombre)),
+      panel('Medios de pago', null, r.medios ? barras(r.medios, (x) => x.importe, (x) => dinero(x.importe), (x) => x.nombre) : h('p', { class: 'tenue' }, 'Un pago cubre toda la venta, no una categoría: elegí "Todas" para ver este reparto.')))));
+  const avisoCosto = !m || !m.ventasSinCosto ? null : h('div', { class: 'aviso' }, h('span', {}, h('b', {}, 'Faltan costos: '), dinero(m.ventasSinCosto) + ' de lo vendido no tiene costo cargado y no entra en el margen. Productos activos sin costo: ' + m.productosSinCosto + '.'));
+  n.push(panel(m ? 'Descuentos y margen' : 'Descuentos', 'Descuentos, promociones y combos: ' + dinero(r.descuentos.total) + ', ' + porc(r.descuentos.total, r.descuentos.bruto) + ' del precio de lista.', avisoCosto,
+    grafico('columnas', m ? 'Descuentos y margen' : 'Descuentos', etiquetas, detalles, [m && m.margen !== null ? { nombre: faltanCostos ? 'Margen (parcial)' : 'Margen', color: '--s1', valores: r.serie.map((s) => s.margen) } : null, { nombre: 'Descuentos', color: '--s2', valores: r.serie.map((s) => s.descuentos) }].filter(Boolean))));
+  n.push(h('div', { class: 'dos' }, panel('Baja rotación', 'Se vendió menos de la mitad de lo que queda en stock.', tabla([producto, { t: 'Vendido', der: true, v: (x) => cantidadDe(x.cantidad, x.unidad) }, conStock], r.bajaRotacion, { vacio: 'Ningún producto en esta situación.' })),
+    panel('Sin movimiento', r.sinMovimientoTotal > 10 ? 'Con stock y sin ventas: ' + r.sinMovimientoTotal + '. Se muestran 10.' : 'Con stock y sin ventas en el período.', tabla([producto, conStock, m ? { t: 'A costo', der: true, v: (x) => (x.valor === null ? 'Sin costo' : dinero(x.valor)) } : null], r.sinMovimiento, { vacio: 'Todo lo que tiene stock se vendió.' }))));
+  if (r.egresos) {
+    const series = [['gastos', 'Gastos operativos', '--s2'], ['retiros', 'Retiros de socios', '--s3'], ['aportes', 'Aportes de socios', '--s1']].filter(([k]) => k in r.egresos[0]).map(([k, nombre, color]) => ({ nombre, color, valores: r.egresos.map((x) => x[k]) }));
+    n.push(panel('Gastos y socios por mes', 'Últimos seis meses, para todo el comercio' + (filtros.categoriaId || filtros.canalId ? ': no cambia con la categoría ni el canal.' : '.'), grafico('columnas', 'Gastos y socios por mes', r.egresos.map((x) => nombreMes(x.mes)), r.egresos.map((x) => nombreMes(x.mes)), series)));
+  }
+  n.push(panel('Stock crítico y negativo', null, tabla([producto, { t: 'Situación', v: (x) => marcaStock(x.situacion) }, { t: 'Stock', der: true, v: (x) => numero(x.stock) }], r.alertas.lista, { vacio: 'No hay productos en negativo ni bajo mínimo.' })));
+  return n;
+}
+</script>

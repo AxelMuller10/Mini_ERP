@@ -1,13 +1,15 @@
 /**
  * Ejecuta la aplicación en http://localhost:8080 con el simulador: sirve para probar pantallas sin Google.
  * Todos los datos son de DEMOSTRACIÓN, viven en memoria y se pierden al cerrar.
- * Usuario: ?como=admin (dueño) o ?como=operador.
+ * Usuario: ?como=admin (dueño), ?como=operador o ?como=plataforma (Super Admin).
  */
+const fs = require('fs');
 const http = require('http');
+const path = require('path');
 const { escenario } = require('../test/simulador');
 
 const e = escenario();
-const tokens = { admin: e.entrar('ana@gmail.com'), operador: e.tokenOper };
+const tokens = { admin: e.entrar('ana@gmail.com'), operador: e.tokenOper, plataforma: e.entrar(e.g.props.get('PLATAFORMA_EMAIL')) };
 let demora = 0, cortar = null;
 const puente = (token) => `<script>
 localStorage.setItem('erp_token', ${JSON.stringify(token)});
@@ -29,8 +31,13 @@ const servidor = http.createServer((req, res) => {
     });
     return;
   }
+  if (/^\/publico\/[\w.-]+$/.test(url.pathname)) {
+    const archivo = path.join(__dirname, '..', url.pathname);
+    if (fs.existsSync(archivo)) { res.setHeader('content-type', { html: 'text/html; charset=utf-8', png: 'image/png', js: 'text/javascript' }[archivo.split('.').pop()] || 'text/plain'); return res.end(fs.readFileSync(archivo)); }
+  }
   if (url.pathname !== '/') { res.writeHead(404); return res.end(); }
-  const html = e.g.sandbox.doGet({ parameter: {} }).getContent().replace('<script>const INICIO', puente(tokens[url.searchParams.get('como')] || tokens.admin) + '<script>const INICIO');
+  const html = e.g.sandbox.doGet({ parameter: {} }).getContent().replace('<script>const INICIO', puente(tokens[url.searchParams.get('como')] || tokens.admin) + '<script>const INICIO')
+    .replace('"recursos":""', '"recursos":"http://' + req.headers.host + '/publico/"');
   res.setHeader('content-type', 'text/html; charset=utf-8');
   res.end(html);
 });

@@ -63,6 +63,13 @@ function crear() {
     getSheets() { return this.hojas.slice(); }
     getSheetByName(x) { return this.hojas.find((h) => h.nombre === x) || null; }
     insertSheet(x) { const h = new Hoja(x, this.sig++); this.hojas.push(h); return h; }
+    copy(nombre) {
+      const s = new Planilla(nombre);
+      s.hojas = this.hojas.map((h) => { const c = new Hoja(h.nombre, h.id); c.datos = h.datos.map((f) => f.slice()); return c; });
+      s.sig = this.sig;
+      planillas.set(s.id, s);
+      return s;
+    }
     deleteSheet(h) { this.hojas = this.hojas.filter((x) => x !== h); }
   }
 
@@ -125,7 +132,7 @@ function crear() {
             let html = fs.readFileSync(path.join(RAIZ, f + '.html'), 'utf8')
               .replace(/<\?!= incluir_\('([^']+)'\); \?>/g, (_, x) => fs.readFileSync(path.join(RAIZ, x + '.html'), 'utf8'))
               .replace(/<\?!= inicio \?>/g, () => t.inicio).replace(/<\?!= calculo \?>/g, () => t.calculo);
-            const salida = { setTitle: () => salida, addMetaTag: () => salida, getContent: () => html };
+            const salida = { setTitle: () => salida, addMetaTag: () => salida, setFaviconUrl: (u) => { estado.icono = u; return salida; }, getContent: () => html };
             return salida;
           }
         };
@@ -200,7 +207,7 @@ function escenario() {
   const entrar = (email) => { const r = g.ingresar(email); if (!r.ok) throw new Error(JSON.stringify(r.error)); return r.datos.token; };
   const admin = cliente(g, entrar('ana@gmail.com'), A.empresaId);
   const adminB = cliente(g, entrar('beto@gmail.com'), B.empresaId);
-  admin.ok('usuarios.guardar', { email: 'luis@gmail.com', nombre: 'Luis', rol: 'ADMINISTRADOR' });
+  admin.ok('usuarios.guardar', { email: 'luis@gmail.com', nombre: 'Luis', rol: 'DUENO' });
   admin.ok('usuarios.guardar', { email: 'emp@gmail.com', nombre: 'Empleado', rol: 'OPERADOR' });
   const tokenOper = entrar('emp@gmail.com');
   const oper = cliente(g, tokenOper, A.empresaId);

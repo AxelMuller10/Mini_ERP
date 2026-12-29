@@ -6,7 +6,7 @@ const { crear, cliente, escenario } = require('./simulador');
 test('solo quedan expuestas al navegador las funciones previstas', () => {
   const { sandbox } = crear();
   const publicas = Object.keys(sandbox).filter((k) => typeof sandbox[k] === 'function' && !k.endsWith('_'));
-  assert.deepEqual(publicas.sort(), ['api', 'doGet', 'estadoInstalacion', 'instalar']);
+  assert.deepEqual(publicas.sort(), ['api', 'doGet', 'estadoInstalacion', 'instalar', 'respaldar']);
 });
 
 test('instalar y estadoInstalacion rechazan a quien no es dueño del script', () => {
@@ -41,7 +41,7 @@ test('instalación y creación de empresa idempotentes, y recuperables si fallan
   const ss = g.planillas.get(g.tabla(g.central().id, 'Empresas')[0].spreadsheetId);
   const hoja = ss.getSheetByName('Productos');
   hoja.datos[0].pop();
-  assert.deepEqual(plat.ok('plataforma.repararEmpresa', { empresaId: r.empresaId }).cambios, ['Productos: modificadoEn']);
+  assert.deepEqual(plat.ok('plataforma.repararEmpresa', { empresaId: r.empresaId }).cambios, ['Productos: revisar']);
 });
 
 test('20. aislamiento: un usuario no llega a otra empresa por ninguna acción', () => {
@@ -61,16 +61,42 @@ test('20. aislamiento: un usuario no llega a otra empresa por ninguna acción', 
   assert.match(e.adminB.falla('stock.ajustar', { productoId: prod, tipo: 'MERMA', cantidad: 1, motivo: 'x' }).mensaje, /inexistente/);
   const memA = e.g.tabla(e.g.central().id, 'Membresias').find((m) => m.empresaId === e.A);
   assert.equal(e.adminB.falla('usuarios.guardar', { membresiaId: memA.membresiaId, nombre: 'x', rol: 'OPERADOR', estado: 'INACTIVO' }).codigo, 'NO_ENCONTRADO');
-  assert.equal(e.adminB.ok('auditoria.listar').filas.filter((a) => a.empresaId !== e.B).length, 0);
   for (const id of [undefined, null, {}, 'x', '__proto__']) assert.equal(cliente(e.g, tokenB, id).falla('productos.catalogo').codigo, 'SIN_ACCESO');
   assert.ok(!JSON.stringify(e.admin.ok('contexto')).includes(e.ssA), 'no se expone el id de planilla');
 });
 
-test('el dueño de la plataforma no lee datos de una empresa sin membresía', () => {
+test('tres roles: el Super Admin entra a todo; dueño y operador no ven auditoría, empresas ni respaldos', () => {
   const e = escenario();
+  const plataforma = Object.entries(e.g.sandbox.acciones_()).filter(([, d]) => d.ambito === 'plataforma').map(([a]) => a);
+  assert.ok(['plataforma.auditoria', 'plataforma.empresas', 'plataforma.crearEmpresa', 'plataforma.restaurar'].every((a) => plataforma.includes(a)));
+  const antes = e.g.tabla(e.g.central().id, 'Empresas').length;
+  for (const quien of [e.admin, e.oper]) {
+    for (const a of plataforma) assert.equal(quien.falla(a, { nombre: 'X', slug: 'x', adminEmail: 'x@gmail.com', adminNombre: 'X' }).codigo, 'SIN_PERMISO', a);
+    const c = quien.ok('contexto');
+    assert.equal(c.esPlataforma, false);
+    assert.deepEqual(c.empresas.map((x) => x.empresaId), [e.A]);
+  }
+  assert.equal(e.admin.falla('auditoria.listar').codigo, 'ACCION_DESCONOCIDA');
+  assert.equal(e.g.tabla(e.g.central().id, 'Empresas').length, antes);
   e.g.estado.emailActivo = 'dueno@gmail.com';
-  assert.equal(cliente(e.g, null, e.A).falla('ventas.listar').codigo, 'SIN_ACCESO');
-  assert.equal(e.admin.falla('plataforma.empresas').codigo, 'SIN_PERMISO');
+  const sup = cliente(e.g, null, e.A);
+  assert.equal(sup.ok('contexto').empresas.length, 2);
+  sup.ok('clientes.guardar', { nombre: 'Desde soporte' });
+  const aud = sup.ok('plataforma.auditoria', { q: 'cliente_creado' }).filas[0];
+  assert.equal(aud.usuarioEmail, 'dueno@gmail.com');
+  assert.equal(aud.empresa, "Los Miller's");
+  assert.ok(sup.ok('plataforma.auditoria', { empresaId: e.B }).filas.every((a) => a.empresaId === e.B));
+});
+
+test('un operador nunca puede ajustar stock, administrar usuarios ni configurar, ni con la planilla alterada', () => {
+  const e = escenario();
+  const emp = e.admin.ok('usuarios.listar').filas.find((x) => x.email === 'emp@gmail.com');
+  assert.equal(e.admin.falla('usuarios.guardar', { membresiaId: emp.membresiaId, nombre: 'E', rol: 'OPERADOR', permisos: ['stock.ajustar'] }).codigo, 'DATO_INVALIDO');
+  const hoja = e.g.central().getSheetByName('Membresias');
+  const col = hoja.datos[0].indexOf('permisosExtra');
+  hoja.datos.find((f) => f[0] === emp.membresiaId)[col] = JSON.stringify(['stock.ajustar', 'usuarios.administrar', 'config.administrar']);
+  e.g.limpiarCache();
+  for (const a of ['stock.ajustar', 'stock.contar', 'usuarios.listar', 'config.guardar']) assert.equal(e.oper.falla(a, {}).codigo, 'SIN_PERMISO', a);
 });
 
 test('sin identidad verificada no hay acceso', () => {
@@ -123,7 +149,7 @@ test('permisos por usuario: se agregan y se quitan; nunca queda la empresa sin a
   e.admin.ok('usuarios.guardar', { membresiaId: emp.membresiaId, nombre: 'Empleado', rol: 'OPERADOR', permisos: ['productos.ver', 'gastos.gestionar'] });
   e.oper.ok('gastos.listar');
   assert.equal(e.oper.falla('ventas.listar').codigo, 'SIN_PERMISO');
-  assert.equal(e.oper.falla('usuarios.guardar', { email: 'x@gmail.com', nombre: 'x', rol: 'ADMINISTRADOR' }).codigo, 'SIN_PERMISO');
+  assert.equal(e.oper.falla('usuarios.guardar', { email: 'x@gmail.com', nombre: 'x', rol: 'DUENO' }).codigo, 'SIN_PERMISO');
   const luis = filas.find((x) => x.email === 'luis@gmail.com');
   const ana = filas.find((x) => x.email === 'ana@gmail.com');
   e.admin.ok('usuarios.guardar', { membresiaId: luis.membresiaId, nombre: 'Luis', rol: 'OPERADOR' });

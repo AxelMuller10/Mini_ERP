@@ -4,7 +4,8 @@
  */
 function doGet(e) {
   const p = (e && e.parameter) || {};
-  const inicio = { version: VERSION_APP };
+  const recursos = String(props_().getProperty('RECURSOS_URL') || '');
+  const inicio = { version: VERSION_APP, recursos: /^https:\/\/[\w.-]+\/([\w.-]+\/)*$/.test(recursos) ? recursos : '' };
   if (p.code) {
     try { inicio.ticket = recibirCodigo_(p.code, p.state); } catch (err) { inicio.errorIngreso = errorPublico_(err).mensaje; }
   } else if (p.error) {
@@ -13,9 +14,11 @@ function doGet(e) {
   const plantilla = HtmlService.createTemplateFromFile('web/index');
   plantilla.inicio = JSON.stringify(inicio).replace(/</g, '\\u003c');
   // El navegador usa exactamente el mismo cálculo que el servidor, tomado de su código fuente.
-  plantilla.calculo = [redondear_, cent_, pesos_, repartir_, calcularVenta_].map(String).join('\n');
-  return plantilla.evaluate().setTitle('Gestión comercial')
-    .addMetaTag('viewport', 'width=device-width, initial-scale=1');
+  plantilla.calculo = [redondear_, cent_, pesos_, repartir_, calcularVenta_, codigoNormal_, equivalencia_].map(String).join('\n');
+  const pagina = plantilla.evaluate().setTitle('RUNO ERP').addMetaTag('viewport', 'width=device-width, initial-scale=1');
+  // Google exige que el ícono de la pestaña sea una dirección pública; sin RECURSOS_URL queda el suyo.
+  if (inicio.recursos) { try { pagina.setFaviconUrl(inicio.recursos + 'icono.png'); } catch (err) { console.error('Ícono: ' + err); } }
+  return pagina;
 }
 
 function incluir_(archivo) { return HtmlService.createHtmlOutputFromFile(archivo).getContent(); }
@@ -47,7 +50,8 @@ function acciones_() {
     'ingreso.canjear': { ambito: 'publico', fn: (c, d) => canjearTicket_(d) },
     'ingreso.salir': { ambito: 'publico', fn: (c) => cerrarSesion_(c.token) },
     'contexto': { ambito: 'usuario', fn: contexto_ }
-  }, accionesAdministracion_(), accionesProductos_(), accionesPromociones_(), accionesClientes_(), accionesVentas_(), accionesFinanzas_());
+  }, accionesAdministracion_(), accionesProductos_(), accionesPromociones_(), accionesClientes_(), accionesVentas_(), accionesFinanzas_(),
+    accionesCodigos_(), accionesInventario_(), accionesIngresos_(), accionesSocios_(), accionesKpis_(), accionesRespaldos_());
 }
 
 function ejecutar_(peticion) {
@@ -91,15 +95,19 @@ function esPlataforma_(usuario) {
   return usuario.email === String(props_().getProperty('PLATAFORMA_EMAIL') || '').toLowerCase();
 }
 
-/** Resuelve la empresa SOLO a partir de las membresías del usuario identificado. */
+const NOMBRE_SUPER = 'Super Admin';
+
+/** Resuelve la empresa a partir de la identidad verificada: sus membresías o, si es el Super Admin, cualquier empresa activa. */
 function autorizar_(ctx, empresaId, nombreAccion, accion) {
   const dir = directorio_();
-  const m = dir.membresias.find((x) => x.usuarioId === ctx.usuario.usuarioId && x.empresaId === empresaId && x.estado === 'ACTIVO');
+  // El Super Admin entra a cualquier empresa activa; sus acciones quedan auditadas con su cuenta.
+  const m = ctx.esPlataforma ? { nombre: NOMBRE_SUPER, rol: 'SUPER_ADMIN' }
+    : dir.membresias.find((x) => x.usuarioId === ctx.usuario.usuarioId && x.empresaId === empresaId && x.estado === 'ACTIVO');
   const empresa = m && dir.empresas.find((x) => x.empresaId === empresaId && x.estado === 'ACTIVA');
   if (!empresa) throw new ErrorApp('SIN_ACCESO', 'No tenés acceso a esa empresa.');
   ctx.empresaId = empresa.empresaId;
   ctx.membresia = m;
-  ctx.permisos = permisosDe_(m);
+  ctx.permisos = ctx.esPlataforma ? Object.keys(PERMISOS) : permisosDe_(m);
   ctx.puede = (p) => ctx.permisos.indexOf(p) >= 0;
   ctx.db = new Db(empresa.spreadsheetId, TABLAS_EMPRESA);
   if (accion.permiso && !ctx.puede(accion.permiso)) {
@@ -111,7 +119,8 @@ function autorizar_(ctx, empresaId, nombreAccion, accion) {
 }
 
 function cargarConfig_(ctx) {
-  ctx.config = leerConfig_(ctx.db);
+  // Los parámetros agregados en una versión nueva valen por defecto hasta que se completen en la planilla.
+  ctx.config = Object.assign(configInicial_(''), leerConfig_(ctx.db));
   ctx.hoy = Utilities.formatDate(new Date(ctx.ahora), ctx.config.regional.zonaHoraria, 'yyyy-MM-dd');
 }
 
@@ -135,9 +144,16 @@ function registrarDenegado_(ctx, accion) {
 
 function contexto_(ctx) {
   const dir = directorio_();
+  if (ctx.esPlataforma) {
+    return {
+      email: ctx.usuario.email, esPlataforma: true, empresas: dir.empresas.filter((e) => e.estado === 'ACTIVA').map((e) => ({
+        empresaId: e.empresaId, nombre: e.nombre, rol: 'SUPER_ADMIN', usuarioNombre: NOMBRE_SUPER, permisos: Object.keys(PERMISOS)
+      }))
+    };
+  }
   const empresas = dir.membresias.filter((m) => m.usuarioId === ctx.usuario.usuarioId && m.estado === 'ACTIVO').map((m) => {
     const e = dir.empresas.find((x) => x.empresaId === m.empresaId && x.estado === 'ACTIVA');
-    return e && { empresaId: e.empresaId, nombre: e.nombre, rol: m.rol, usuarioNombre: m.nombre, permisos: permisosDe_(m) };
+    return e && { empresaId: e.empresaId, nombre: e.nombre, rol: rolDe_(m), usuarioNombre: m.nombre, permisos: permisosDe_(m) };
   }).filter(Boolean);
   return { email: ctx.usuario.email, esPlataforma: ctx.esPlataforma, empresas };
 }

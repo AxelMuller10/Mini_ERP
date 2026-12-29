@@ -20,6 +20,10 @@ function catalogo_(ctx) {
       presentacionId: p.presentacionId, nombre: p.nombre, factor: p.factor, precio: p.precio, estado: p.estado
     });
   });
+  const codigos = {};
+  ctx.db.filas('CodigosBarras').filter((c) => c.estado === 'ACTIVO').forEach((c) => {
+    (codigos[c.productoId] = codigos[c.productoId] || []).push({ codigoId: c.codigoId, codigo: String(c.codigo), presentacionId: c.presentacionId, cantidad: c.cantidad, origen: c.origen });
+  });
   const verCostos = ctx.puede('costos.ver');
   return {
     categorias: ctx.db.filas('Categorias'),
@@ -27,7 +31,7 @@ function catalogo_(ctx) {
     productos: ctx.db.filas('Productos').map((p) => {
       const s = ctx.db.porId('Stock', p.productoId);
       const r = Object.assign({}, p, {
-        stock: s ? s.cantidad : 0, contado: !!s, situacion: situacionStock_(p, s ? s.cantidad : 0),
+        stock: s ? s.cantidad : 0, contado: !!s, situacion: situacionStock_(p, s ? s.cantidad : 0, s ? ctx.config.inventario.umbralGeneral : null), codigos: codigos[p.productoId] || [],
         presentaciones: presentaciones[p.productoId] || []
       });
       if (!verCostos) delete r.costo;
@@ -36,9 +40,9 @@ function catalogo_(ctx) {
   };
 }
 
-/** Umbral de alerta: punto de reposición; si no está cargado, stock mínimo. */
-function situacionStock_(p, cantidad) {
-  const umbral = p.puntoReposicion !== null ? p.puntoReposicion : p.stockMinimo;
+/** Umbral de alerta: punto de reposición; si falta, stock mínimo; si falta, el general de la empresa (solo productos ya contados). */
+function situacionStock_(p, cantidad, general) {
+  const umbral = p.puntoReposicion !== null ? p.puntoReposicion : p.stockMinimo !== null ? p.stockMinimo : general === undefined ? null : general;
   if (cantidad < 0) return 'NEGATIVO';
   if (umbral !== null && cantidad <= umbral) return 'CRITICO';
   return cantidad === 0 ? 'SIN_STOCK' : 'NORMAL';
@@ -59,7 +63,9 @@ function validarProducto_(ctx, d) {
     stockSeguridad: numero_(d.stockSeguridad, 'Stock de seguridad', cant),
     puntoReposicion: numero_(d.puntoReposicion, 'Punto de reposición', cant),
     stockObjetivo: numero_(d.stockObjetivo, 'Stock objetivo', cant),
-    codigoBarras: texto_(d.codigoBarras, 'Código de barras', { max: 40 }),
+    kgPorUnidad: numero_(d.kgPorUnidad, 'Peso por unidad', { mayorQue: 0, decimales: 3 }),
+    controlaVencimiento: d.controlaVencimiento === true ? true : null,
+    revisar: texto_(d.revisar, 'A revisar', { max: 300 }),
     ubicacion: texto_(d.ubicacion, 'Ubicación', { max: 60 }),
     estado: uno_(d.estado || 'ACTIVO', ['ACTIVO', 'INACTIVO'], 'Estado')
   };
@@ -92,6 +98,7 @@ function guardarProducto_(ctx, datos) {
     ctx.tx.insertar('Productos', Object.assign({ productoId, version: 1, creadoEn: ctx.ahora, modificadoEn: ctx.ahora }, p));
     ctx.tx.auditar('PRODUCTO_CREADO', 'Producto', productoId, null, p);
   }
+  if (datos.codigoNuevo) vincular_(ctx, { codigo: datos.codigoNuevo, productoId });
   guardarPresentaciones_(ctx, productoId, lista_(datos.presentaciones || [], 'Presentaciones', 30));
   if (!ctx.tx.auditorias) fallo_('No hay cambios para guardar.');
   return { productoId };
@@ -162,7 +169,8 @@ function guardarCategoria_(ctx, datos) {
 
 /**
  * Único camino para cambiar existencias: actualiza el saldo y deja el movimiento en el mismo lote.
- * m: { producto, tipo, cantidad, unidad, factor, cantidadBase (con signo), refTipo, refId, motivo, costoUnitario }
+ * m: { producto, tipo, cantidad, unidad, factor, cantidadBase (con signo), refTipo, refId, motivo, costoUnitario,
+ *      sinLotes: el llamador ya resolvió los lotes }
  */
 function moverStock_(ctx, m) {
   const id = m.producto.productoId;
@@ -176,6 +184,7 @@ function moverStock_(ctx, m) {
     costoUnitario: m.costoUnitario === undefined ? m.producto.costo : m.costoUnitario,
     refTipo: m.refTipo, refId: m.refId, motivo: m.motivo || null, usuarioId: ctx.usuario.usuarioId, opId: ctx.tx.meta.opId
   });
+  if (m.cantidadBase < 0 && m.producto.controlaVencimiento && !m.sinLotes) consumirLotes_(ctx, m.producto, -m.cantidadBase, m.refTipo, m.refId);
   return nuevo;
 }
 
@@ -229,8 +238,19 @@ function ajustarStock_(ctx, datos) {
   return { stock };
 }
 
+/** Unidad alternativa: vender o ingresar por pieza lo que se lleva por kg, y viceversa. El peso puede indicarse en cada operación. */
+const ALTERNATIVA = 'alt';
+
 /** Sin presentación = unidad base. */
-function presentacionDe_(ctx, producto, presentacionId) {
+function presentacionDe_(ctx, producto, presentacionId, pesoUnidad) {
+  if (presentacionId === ALTERNATIVA) {
+    const factor = equivalencia_(producto.unidadBase, numero_(pesoUnidad, 'Peso por unidad de ' + producto.nombre, { mayorQue: 0, decimales: 3 }) || producto.kgPorUnidad);
+    if (!factor) fallo_('Indicá cuántos kg pesa cada unidad de ' + producto.nombre + '.');
+    return {
+      presentacionId: ALTERNATIVA, nombre: producto.unidadBase === 'kg' ? 'Unidad' : 'Kg', factor,
+      precio: producto.precio === null ? null : redondear_(producto.precio * factor, 2)
+    };
+  }
   if (!presentacionId) {
     const u = ctx.config.unidades.find((x) => x.id === producto.unidadBase);
     return { presentacionId: null, nombre: u ? u.nombre : producto.unidadBase, factor: 1, precio: producto.precio };
@@ -257,7 +277,9 @@ function listarMovStock_(ctx, datos) {
 
 function mapaUsuarios_(ctx) {
   const r = {};
-  directorio_().membresias.filter((m) => m.empresaId === ctx.empresaId).forEach((m) => { r[m.usuarioId] = m.nombre; });
+  const dir = directorio_();
+  dir.usuarios.filter(esPlataforma_).forEach((u) => { r[u.usuarioId] = NOMBRE_SUPER; });
+  dir.membresias.filter((m) => m.empresaId === ctx.empresaId).forEach((m) => { r[m.usuarioId] = m.nombre; });
   return r;
 }
 
@@ -277,14 +299,15 @@ function verificarStock_(ctx) {
 /* ---- Importación con revisión previa ---- */
 
 function revisarImportacion_(ctx, filas) {
-  const skus = {}, nombres = {};
+  const skus = {}, nombres = {}, cargados = {}, codigos = {};
   ctx.db.filas('Productos').forEach((p) => {
     if (p.sku) skus[normalizar_(p.sku)] = true;
-    nombres[normalizar_(p.nombre + '|' + (p.marca || ''))] = true;
+    cargados[normalizar_(p.nombre + '|' + (p.marca || ''))] = true;
   });
+  ctx.db.filas('CodigosBarras').forEach((c) => { if (c.estado === 'ACTIVO') codigos[c.codigo] = true; });
   const cats = ctx.db.filas('Categorias');
   return lista_(filas, 'Filas', 300).map((f, i) => {
-    const r = { linea: i + 1, errores: [], advertencias: [], producto: null, presentacion: null, categoriaNueva: null };
+    const r = { linea: i + 1, errores: [], advertencias: [], producto: null, presentacion: null, categoriaNueva: null, codigo: null, existente: false };
     try {
       objeto_(f, 'Fila');
       const cat = texto_(f.categoria, 'Categoría', { max: 60 });
@@ -295,6 +318,7 @@ function revisarImportacion_(ctx, filas) {
       if (!u) fallo_('Unidad desconocida: ' + f.unidad + '.');
       r.producto = validarProducto_(ctx, {
         sku: f.sku, nombre: f.nombre, marca: f.marca, descripcion: f.descripcion, unidadBase: u.id, precio: f.precio, costo: f.costo,
+        kgPorUnidad: f.kgPorUnidad, revisar: f.revisar,
         categoriaId: existente ? existente.categoriaId : null
       });
       if (f.presentacion || f.equivalencia) {
@@ -304,8 +328,13 @@ function revisarImportacion_(ctx, filas) {
           precio: numero_(f.precioPresentacion, 'Precio de la presentación', { mayorQue: 0 }), estado: 'ACTIVO'
         };
       } else if (f.precioPresentacion) fallo_('Precio de presentación sin presentación ni equivalencia.');
+      if (f.codigo) r.codigo = codigoValido_(f.codigo);
       const sku = normalizar_(r.producto.sku);
       const nom = normalizar_(r.producto.nombre + '|' + (r.producto.marca || ''));
+      // Repetir la importación no duplica ni pisa: lo que ya está cargado se saltea.
+      if (cargados[nom]) { r.existente = true; return r; }
+      if (r.codigo && codigos[r.codigo]) r.errores.push('Código de barras repetido.');
+      if (r.codigo) codigos[r.codigo] = true;
       if (sku && skus[sku]) r.errores.push('SKU repetido.');
       if (nombres[nom]) r.errores.push('Producto repetido (mismo nombre y marca).');
       if (sku) skus[sku] = true;
@@ -326,7 +355,9 @@ function importarProductos_(ctx, datos) {
   if (revision.some((r) => r.producto.precio !== null || (r.presentacion && r.presentacion.precio !== null))) exigir_(ctx, 'precios.editar');
   if (revision.some((r) => r.producto.costo !== null)) exigir_(ctx, 'costos.editar');
   const nuevas = {};
-  revision.forEach((r) => {
+  const aImportar = revision.filter((r) => !r.existente);
+  if (!aImportar.length) ctx.tx.auditar('IMPORTACION_SIN_CAMBIOS', 'Producto', '-', null, { yaCargados: revision.length });
+  aImportar.forEach((r) => {
     if (r.categoriaNueva) {
       const k = normalizar_(r.categoriaNueva);
       if (!nuevas[k]) {
@@ -340,7 +371,8 @@ function importarProductos_(ctx, datos) {
     if (r.presentacion) {
       ctx.tx.insertar('Presentaciones', Object.assign({ presentacionId: nuevoId_('pre'), productoId, creadoEn: ctx.ahora, modificadoEn: ctx.ahora }, r.presentacion));
     }
+    if (r.codigo) vincular_(ctx, { codigo: r.codigo, productoId });
     ctx.tx.auditar('PRODUCTO_IMPORTADO', 'Producto', productoId, null, Object.assign({}, r.producto, { presentacion: r.presentacion }));
   });
-  return { importados: revision.length, categorias: Object.keys(nuevas).length };
+  return { importados: aImportar.length, omitidos: revision.length - aImportar.length, categorias: Object.keys(nuevas).length };
 }

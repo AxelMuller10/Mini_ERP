@@ -1,6 +1,6 @@
 <style>
 :root {
-  --marca: #17494d; --marca-texto: #fff; --acento: #b4552d;
+  --marca: #141b2d; --marca-texto: #fff; --acento: #14968a;
   --fondo: #f3f4f1; --panel: #fff; --linea: #dcded8; --texto: #1d2423; --tenue: #5b6664;
   --mal: #a4261d; --mal-fondo: #fbeae7; --ojo: #7a5200; --ojo-fondo: #fdf2d8; --bien: #1f6b3a; --bien-fondo: #e5f3e8;
   --radio: 8px;
@@ -124,6 +124,37 @@ dialog footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 
 .venta .grilla { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
 summary { cursor: pointer; padding: .5rem 0; text-decoration: underline; }
 
+/* Pasos de carga */
+.paso { display: flex; align-items: baseline; gap: .5rem; margin: 0 0 .6rem; font-size: 1.05rem; }
+.columna { display: grid; gap: 1rem; min-width: 0; } .columna > .panel { margin: 0; }
+.buscar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .5rem; }
+.venta .resultados { max-height: 300px; }
+.resultados button[aria-pressed] { background: var(--bien-fondo); }
+.linea .tres { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: .5rem; }
+.lectura { padding: .7rem .9rem; border-radius: var(--radio); background: var(--fondo); min-height: 3rem; }
+.lectura.bien { background: var(--bien-fondo); color: var(--bien); } .lectura.ojo { background: var(--ojo-fondo); color: var(--ojo); }
+.visor { width: 100%; max-height: 45vh; border-radius: var(--radio); background: #000; margin-bottom: .6rem; object-fit: cover; }
+.barras { display: block; width: 100%; height: 44px; } .barras path { fill: #000; }
+.muestra { width: 210px; background: #fff; text-align: center; }
+.exportar { display: flex; flex-wrap: wrap; justify-content: flex-end; border-top: 1px solid var(--linea); margin-top: .8rem; padding-top: .4rem; }
+
+.separador { margin: 1.8rem 0 .7rem; font-size: 1.15rem; }
+
+/* Gráficos: colores propios, validados para daltonismo, independientes de la marca del comercio */
+.kpis { --s1: #0e8f7f; --s2: #c2571a; --s3: #3566c9; --previo: #8a94a3; }
+.dos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; } .dos > .panel { margin: 0; } .dos { margin-bottom: 1rem; }
+.grafico { position: relative; } .grafico svg { display: block; width: 100%; height: auto; overflow: visible; }
+.grafico text { fill: var(--tenue); font-size: 12px; font-variant-numeric: tabular-nums; }
+.grafico .eje { stroke: var(--linea); stroke-width: 1; }
+.refs { display: flex; flex-wrap: wrap; gap: .3rem 1.1rem; font-size: .87rem; color: var(--tenue); margin: 0 0 .5rem; padding: 0; list-style: none; }
+.refs i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: .4rem; vertical-align: -1px; }
+.globo { position: absolute; pointer-events: none; background: #1d2423; color: #fff; padding: .45rem .65rem; border-radius: 6px; font-size: .84rem; white-space: nowrap; z-index: 2; top: 0; }
+.globo b { display: block; }
+.barrasH { display: grid; gap: .55rem; margin: 0; }
+.barrasH > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .1rem .8rem; font-size: .92rem; }
+.barrasH .riel { grid-column: 1 / -1; height: 10px; } .barrasH .riel i { display: block; height: 100%; min-width: 2px; background: var(--s1); border-radius: 0 4px 4px 0; }
+.kpis details { margin-top: .6rem; }
+
 /* Ingreso */
 .ingreso { min-height: 100vh; display: grid; place-content: center; padding: 1.5rem; }
 .ingreso .panel { width: min(400px, calc(100vw - 2rem)); padding: 1.8rem; }
@@ -133,8 +164,11 @@ summary { cursor: pointer; padding: .5rem 0; text-decoration: underline; }
 .comprobante h2 { font-size: 1.2rem; margin: 0; }
 .comprobante .leyenda { border: 1px solid currentColor; padding: .3rem .5rem; font-weight: 650; text-align: center; margin: .6rem 0; }
 .comprobante img { max-height: 60px; }
+.pieruno { display: flex; align-items: center; gap: .4rem; font-size: .75rem; color: var(--tenue); margin-top: 1rem; } .pieruno img { height: 18px; }
+.producto-runo { display: flex; align-items: center; gap: .6rem; padding: 0 .5rem .8rem; font-weight: 700; letter-spacing: .06em; } .producto-runo img { width: 34px; height: 34px; }
+.logo-ingreso { display: block; width: 100%; max-width: 300px; margin: 0 auto; } .lema { text-align: center; color: var(--tenue); margin: .4rem 0 1.4rem; font-size: .92rem; }
 
-@media (max-width: 1050px) { .venta { grid-template-columns: minmax(0, 1fr); } .resultados { max-height: 42vh; } }
+@media (max-width: 1050px) { .dos { grid-template-columns: minmax(0, 1fr); } .venta { grid-template-columns: minmax(0, 1fr); } .resultados { max-height: 42vh; } }
 @media (max-width: 800px) {
   .marco { display: block; }
   .barra { display: flex; align-items: center; gap: .6rem; background: var(--marca); color: var(--marca-texto); padding: .4rem .8rem; position: sticky; top: 0; z-index: 10; font-weight: 600; }
@@ -156,6 +190,11 @@ summary { cursor: pointer; padding: .5rem 0; text-decoration: underline; }
   #app, #avisos, dialog { display: none !important; }
   #impresion { display: block; }
   body { background: #fff; }
+  .reporte .tabla { font-size: 10px; } .reporte .tabla td, .reporte .tabla th { padding: 2px 5px; }
+  .etiqueta { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; overflow: hidden; break-inside: avoid; font-size: 9pt; line-height: 1.15; color: #000; }
+  .etiqueta strong { font-size: 11pt; } .etiqueta .barras { height: 11mm; margin: 1mm 0 .5mm; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .etiquetas.a4 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3mm; } .a4 .etiqueta { height: 34mm; border: 1px dashed #bbb; padding: 2mm; }
+  .etiquetas.rollo { display: block; } .rollo .etiqueta { width: 50mm; height: 30mm; padding: 1.5mm; break-after: page; }
   .tabla thead { display: table-header-group; } .tabla tr { display: table-row; } .tabla td, .tabla td.der { display: table-cell; } .tabla td::before { display: none; }
 }
 @media (prefers-reduced-motion: no-preference) { .boton, .lateral button { transition: background .12s, border-color .12s; } }

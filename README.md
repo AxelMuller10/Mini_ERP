@@ -1,8 +1,10 @@
-# Mini ERP
+# RUNO ERP
+
+*Growth, Business Flow & Structure*
 
 Gestión comercial multiempresa sobre Google Apps Script y Google Sheets. Primer comercio: Los Miller's.
 
-**Estado: 0.3.0, sin desplegar todavía.** Probado con un simulador de los servicios de Google, no en Apps Script real. Ver [docs/ESTADO.md](docs/ESTADO.md) antes de cargar datos reales.
+**Estado: 2.0.0.** Probada con un simulador de los servicios de Google; falta la prueba en Apps Script real. Ver [docs/ESTADO.md](docs/ESTADO.md) antes de cargar datos reales.
 
 | Documento | Contenido |
 |---|---|
@@ -15,6 +17,7 @@ Gestión comercial multiempresa sobre Google Apps Script y Google Sheets. Primer
 src/server/   lógica de Apps Script (acceso a datos, permisos, reglas)
 src/web/      interfaz
 dist/         los mismos archivos unidos en 3, para pegar en el editor (generado)
+publico/      ícono, logo y escáner auxiliar para GitHub Pages
 test/         simulador de Google y pruebas
 tools/        empaquetado, servidor local de demostración, documentación del esquema
 ```

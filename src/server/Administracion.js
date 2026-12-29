@@ -9,7 +9,7 @@ function accionesAdministracion_() {
     'usuarios.guardar': { ambito: 'empresa', permiso: 'usuarios.administrar', escribe: true, base: 'central', fn: guardarUsuario_ },
     'config.leer': { ambito: 'empresa', fn: (c) => c.config },
     'config.guardar': { ambito: 'empresa', permiso: 'config.administrar', escribe: true, fn: guardarConfig_ },
-    'auditoria.listar': { ambito: 'empresa', permiso: 'auditoria.ver', fn: listarAuditoria_ }
+    'plataforma.auditoria': { ambito: 'plataforma', fn: listarAuditoria_ }
   };
 }
 
@@ -29,7 +29,7 @@ function crearEmpresa_(ctx, datos) {
   const slug = texto_(datos.slug, 'Identificador', { obligatorio: true, max: 40 });
   if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug)) fallo_('Identificador: usá minúsculas, números y guiones.');
   const adminEmail = email_(datos.adminEmail);
-  const adminNombre = texto_(datos.adminNombre, 'Nombre del administrador', { obligatorio: true, max: 80 });
+  const adminNombre = texto_(datos.adminNombre, 'Nombre del dueño', { obligatorio: true, max: 80 });
   const empresaId = conBloqueo_(() => {
     const db = dbCentral_();
     const existe = db.filas('Empresas').find((e) => e.slug === slug);
@@ -42,7 +42,7 @@ function crearEmpresa_(ctx, datos) {
     tx.insertar('Empresas', { empresaId: id, slug, nombre, estado: 'CREANDO', creadoEn: ctx.ahora, modificadoEn: ctx.ahora });
     const u = asegurarUsuario_(tx, adminEmail, ctx.ahora);
     tx.insertar('Membresias', {
-      membresiaId: nuevoId_('mem'), usuarioId: u.usuarioId, empresaId: id, nombre: adminNombre, rol: 'ADMINISTRADOR',
+      membresiaId: nuevoId_('mem'), usuarioId: u.usuarioId, empresaId: id, nombre: adminNombre, rol: 'DUENO',
       permisosExtra: '[]', permisosQuitados: '[]', estado: 'ACTIVO', creadoEn: ctx.ahora, modificadoEn: ctx.ahora
     });
     tx.meta.empresaId = id;
@@ -64,7 +64,7 @@ function completarEmpresa_(ctx, empresaId) {
     if (e.spreadsheetId) {
       ss = SpreadsheetApp.openById(e.spreadsheetId);
     } else {
-      ss = SpreadsheetApp.create('ERP · ' + e.nombre);
+      ss = SpreadsheetApp.create('RUNO · ' + e.nombre);
       const tx = txSistema_(ctx, db, 'plataforma.planilla');
       tx.actualizar('Empresas', empresaId, { spreadsheetId: ss.getId(), modificadoEn: ctx.ahora });
       tx.auditar('PLANILLA_CREADA', 'Empresa', empresaId);
@@ -81,9 +81,11 @@ function completarEmpresa_(ctx, empresaId) {
     const sembradas = Object.keys(inicial).filter((k) => !dbe.porId('Config', k));
     sembradas.forEach((k) => txe.insertar('Config', { clave: k, valor: JSON.stringify(inicial[k]), modificadoEn: ctx.ahora, modificadoPor: ctx.usuario.usuarioId }));
     const v = dbe.porId('Esquema', 'version');
+    const versionPrevia = v ? v.valor : VERSION_ESQUEMA;
     if (!v) txe.insertar('Esquema', { clave: 'version', valor: VERSION_ESQUEMA, modificadoEn: ctx.ahora });
     else if (v.valor !== VERSION_ESQUEMA) txe.actualizar('Esquema', 'version', { valor: VERSION_ESQUEMA, modificadoEn: ctx.ahora });
     if (sembradas.length) cambios.push('parámetros: ' + sembradas.join(', '));
+    if (versionPrevia < 3) cambios.push.apply(cambios, migrarA3_(ctx, txe));
     if (cambios.length || !v || v.valor !== VERSION_ESQUEMA) {
       txe.auditar('ESTRUCTURA_COMPLETADA', 'Empresa', empresaId, null, cambios);
       txe.confirmar({});
@@ -99,6 +101,31 @@ function completarEmpresa_(ctx, empresaId) {
     CacheService.getScriptCache().remove('directorio');
     return { empresaId, cambios, problemas };
   });
+}
+
+/** Datos de la 0.3.0: código de barras único por producto y colores provisorios. No pisa lo que el comercio haya personalizado. */
+function migrarA3_(ctx, tx) {
+  const hechos = [];
+  const usados = {};
+  tx.db.filas('CodigosBarras').forEach((c) => { usados[c.codigo] = true; });
+  const conCodigo = tx.db.filas('Productos').filter((p) => p.codigoBarras !== null && !usados[codigoNormal_(p.codigoBarras)]);
+  conCodigo.forEach((p) => {
+    const codigo = codigoNormal_(p.codigoBarras);
+    if (usados[codigo]) return;
+    usados[codigo] = true;
+    tx.insertar('CodigosBarras', {
+      codigoId: nuevoId_('cod'), codigo, productoId: p.productoId, cantidad: 1, origen: 'FABRICANTE', estado: 'ACTIVO', creadoEn: ctx.ahora, modificadoEn: ctx.ahora
+    });
+  });
+  if (conCodigo.length) hechos.push('códigos de barras: ' + conCodigo.length);
+  const fila = tx.db.porId('Config', 'marca');
+  const marca = JSON.parse(fila.valor);
+  if (marca.colorPrimario === '#17494d' && marca.colorSecundario === '#b4552d') {
+    Object.assign(marca, { colorPrimario: '#141b2d', colorSecundario: '#14968a' });
+    tx.actualizar('Config', 'marca', { valor: JSON.stringify(marca), modificadoEn: ctx.ahora, modificadoPor: ctx.usuario.usuarioId });
+    hechos.push('colores de RUNO');
+  }
+  return hechos;
 }
 
 function txSistema_(ctx, db, accion) {
@@ -126,9 +153,9 @@ function asegurarUsuario_(tx, email, ahora) {
 function listarUsuarios_(ctx) {
   const dir = directorio_();
   return {
-    permisos: PERMISOS, roles: ROLES,
+    permisos: Object.keys(PERMISOS).filter((p) => SOLO_DUENO.indexOf(p) < 0).reduce((r, p) => { r[p] = PERMISOS[p]; return r; }, {}), roles: ROLES,
     filas: dir.membresias.filter((m) => m.empresaId === ctx.empresaId).map((m) => ({
-      membresiaId: m.membresiaId, nombre: m.nombre, rol: m.rol, estado: m.estado,
+      membresiaId: m.membresiaId, nombre: m.nombre, rol: rolDe_(m), estado: m.estado,
       email: dir.usuarios.find((u) => u.usuarioId === m.usuarioId).email, permisos: permisosDe_(m), soyYo: m.usuarioId === ctx.usuario.usuarioId
     }))
   };
@@ -141,7 +168,7 @@ function guardarUsuario_(ctx, datos) {
   const nombre = texto_(datos.nombre, 'Nombre', { obligatorio: true, max: 80 });
   let extra = [], quitados = [];
   if (rol === 'OPERADOR' && datos.permisos) {
-    const pedidos = lista_(datos.permisos, 'Permisos', 100).map((p) => uno_(p, Object.keys(PERMISOS), 'Permisos'));
+    const pedidos = lista_(datos.permisos, 'Permisos', 100).map((p) => uno_(p, Object.keys(PERMISOS).filter((x) => SOLO_DUENO.indexOf(x) < 0), 'Permisos'));
     extra = pedidos.filter((p) => ROLES.OPERADOR.indexOf(p) < 0);
     quitados = ROLES.OPERADOR.filter((p) => pedidos.indexOf(p) < 0);
   }
@@ -165,8 +192,8 @@ function guardarUsuario_(ctx, datos) {
     }, cambios));
     ctx.tx.auditar('USUARIO_AUTORIZADO', 'Membresia', m.membresiaId, null, Object.assign({ email: u.email }, resumenMembresia_(m)));
   }
-  const admins = db.filas('Membresias').filter((x) => x.empresaId === ctx.empresaId && x.rol === 'ADMINISTRADOR' && x.estado === 'ACTIVO');
-  if (!admins.length) throw new ErrorApp('ULTIMO_ADMIN', 'La empresa debe conservar al menos un administrador activo.');
+  const admins = db.filas('Membresias').filter((x) => x.empresaId === ctx.empresaId && rolDe_(x) === 'DUENO' && x.estado === 'ACTIVO');
+  if (!admins.length) throw new ErrorApp('ULTIMO_ADMIN', 'La empresa debe conservar al menos un dueño activo.');
   return { membresiaId: m.membresiaId };
 }
 
@@ -185,19 +212,19 @@ function leerConfig_(db) {
 const CONFIG_LISTAS = ['canales', 'mediosPago', 'categoriasGasto', 'unidades', 'socios'];
 
 function guardarConfig_(ctx, datos) {
-  const claves = ['empresa', 'marca', 'ventas'].concat(CONFIG_LISTAS);
+  const claves = ['empresa', 'marca', 'ventas', 'inventario', 'compras'].concat(CONFIG_LISTAS);
   const recibidas = Object.keys(datos);
   if (!recibidas.length) fallo_('No hay cambios.');
   recibidas.forEach((clave) => {
     uno_(clave, claves, 'Parámetro');
-    const antes = leerConfig_(ctx.db)[clave];
+    const antes = ctx.config[clave];
     const valor = validarConfig_(clave, datos[clave], antes);
     if (JSON.stringify(antes) === JSON.stringify(valor)) return;
     ctx.tx.actualizar('Config', clave, { valor: JSON.stringify(valor), modificadoEn: ctx.ahora, modificadoPor: ctx.usuario.usuarioId });
     ctx.tx.auditar('CONFIG_MODIFICADA', 'Config', clave, sinLogo_(antes), sinLogo_(valor));
   });
   if (!ctx.tx.auditorias) fallo_('No hay cambios.');
-  return leerConfig_(ctx.db);
+  return Object.assign(configInicial_(''), leerConfig_(ctx.db));
 }
 
 function sinLogo_(v) { return v && v.logo ? Object.assign({}, v, { logo: '[imagen]' }) : v; }
@@ -227,6 +254,20 @@ function validarConfig_(clave, v, antes) {
       globalSobrePromociones: v.globalSobrePromociones === true
     };
   }
+  if (clave === 'inventario') {
+    objeto_(v, 'Inventario');
+    return {
+      umbralGeneral: numero_(v.umbralGeneral, 'Umbral general', { min: 0, decimales: 3 }),
+      diasVencimiento: numero_(v.diasVencimiento, 'Días de aviso de vencimiento', { obligatorio: true, min: 1, max: 365, decimales: 0 })
+    };
+  }
+  if (clave === 'compras') {
+    objeto_(v, 'Ingresos');
+    return {
+      actualizarCosto: uno_(v.actualizarCosto, ['ULTIMO', 'PROMEDIO', 'NO'], 'Costo del producto'),
+      distribucion: uno_(v.distribucion, ['VALOR', 'CANTIDAD'], 'Reparto de gastos adicionales')
+    };
+  }
   // Listas: los elementos usados en el historial no se borran, se desactivan.
   const ids = {};
   const nuevos = lista_(v, clave, 60).map((x) => {
@@ -250,11 +291,18 @@ function elegir_(ctx, clave, id, nombre) {
 
 /* ---- Auditoría ---- */
 
+/** Solo Super Admin. Une el registro central con el de cada empresa (o el de una sola). */
 function listarAuditoria_(ctx, datos) {
-  const zona = ctx.config.regional.zonaHoraria;
-  const central = dbCentral_().filas('Auditoria').filter((a) => a.empresaId === ctx.empresaId);
-  const filas = ctx.db.filas('Auditoria').concat(central).map((a) => Object.assign({}, a, {
-    fecha: Utilities.formatDate(new Date(a.fechaHora), zona, 'yyyy-MM-dd')
+  const dir = directorio_();
+  const nombres = {};
+  dir.empresas.forEach((e) => { nombres[e.empresaId] = e.nombre; });
+  let filas = dbCentral_().filas('Auditoria').filter((a) => !datos.empresaId || a.empresaId === datos.empresaId);
+  dir.empresas.filter((e) => e.spreadsheetId && (!datos.empresaId || e.empresaId === datos.empresaId)).forEach((e) => {
+    filas = filas.concat(new Db(e.spreadsheetId, TABLAS_EMPRESA).filas('Auditoria'));
+  });
+  const zona = 'America/Argentina/Buenos_Aires';
+  filas = filas.map((a) => Object.assign({}, a, {
+    fecha: Utilities.formatDate(new Date(a.fechaHora), zona, 'yyyy-MM-dd'), empresa: nombres[a.empresaId] || 'Plataforma'
   })).sort((a, b) => (a.fechaHora < b.fechaHora ? 1 : -1));
   const q = normalizar_(datos.q);
   return paginar_(filtrarFechas_(filas, datos).filter((a) => !q || normalizar_([a.accion, a.entidad, a.usuarioEmail, a.entidadId].join(' ')).indexOf(q) >= 0), datos);

@@ -86,7 +86,8 @@ async function escribir(accion, datos, descripcion, opId = crypto.randomUUID()) 
   } catch (e) {
     if (!INCIERTOS.includes(e.codigo)) guardado.quitar('pendiente');
     if (e.codigo === 'REQUIERE_CONFIRMACION') {
-      const si = await confirmar('Revisá antes de confirmar', e.message, 'Confirmar igual');
+      const saldo = e.detalle.some((a) => a.tipo === 'SALDO_INSUFICIENTE');
+      const si = await confirmar(saldo ? 'Saldo insuficiente' : 'Revisá antes de confirmar', e.message, saldo ? 'Registrar igual' : 'Confirmar igual');
       if (!si) throw new ErrorServidor({ codigo: 'CANCELADO', mensaje: 'No se guardó.' });
       return escribir(accion, { ...datos, avisosAceptados: [...(datos.avisosAceptados || []), ...e.detalle.map((a) => a.tipo)] }, descripcion);
     }
@@ -224,7 +225,7 @@ function tabla(cols, filas, opc = {}) {
 }
 
 /** Lista del servidor con filtros y paginación. filtros: campos de formulario; pintar(respuesta) devuelve nodos. */
-function listado(accion, filtros, pintar) {
+function listado(accion, filtros, pintar, nombre) {
   const f = formulario(filtros);
   const lugar = h('div', {});
   let vez = 0;
@@ -242,8 +243,53 @@ function listado(accion, filtros, pintar) {
   };
   f.el.addEventListener('change', () => cargar());
   cargar();
-  return { el: h('section', { class: 'panel' }, filtros.length ? f.el : null, h('div', { class: 'seccion' }, lugar)), cargar };
+  // Exportar vuelve a pedir la lista al servidor, con los mismos filtros y permisos y sin paginar.
+  const completo = async () => { const nodos = [pintar(await llamar(accion, { ...f.leer(), todo: true }))].flat(3).filter(Boolean); const t = nodos.filter((n) => n.matches && n.matches('table.tabla')).pop(); if (!t) throw new ErrorCampo('No hay registros para exportar.'); return t; };
+  const exportar = nombre ? botonesExportar(nombre, completo, () => { const v = f.leer(); return filtros.filter((c) => v[c.k]).map((c) => c.t + ': ' + (c.tipo === 'fecha' ? fecha(v[c.k]) : c.tipo === 'select' ? f.controles[c.k].i.selectedOptions[0].textContent : v[c.k])).join(' · '); }) : null;
+  return { el: h('section', { class: 'panel' }, filtros.length ? f.el : null, h('div', { class: 'seccion' }, lugar), exportar), cargar };
 }
+
+/* ---- Impresión y exportación ---- */
+function imprimir(nodo, css) {
+  document.getElementById('impresion').replaceChildren(css ? h('style', {}, css) : '', nodo);
+  // Un instante para que se dibujen las imágenes antes de abrir el diálogo del navegador.
+  setTimeout(() => window.print(), 80);
+}
+
+/** Texto de cada celda. Los importes salen como número para poder sumarlos; lo demás nunca puede leerse como fórmula. */
+function celdaCsv(t) {
+  let s = t.replace(/\s+/g, ' ').trim().replace(/−/g, '-');
+  if (s === '—') s = '';
+  const n = s.replace(/^(-?)\s*\$\s*/, '$1');
+  if (/^[+-]?\d{1,3}(\.\d{3})*(,\d+)?$|^[+-]?\d+(,\d+)?$/.test(n)) return n.replace(/\./g, '').replace(/^\+/, '');
+  if (/^[=+\-@]/.test(s)) s = "'" + s;
+  return /[;"\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+
+function csvDeTabla(t) {
+  return '\uFEFF' + [...t.rows].map((f) => [...f.cells].filter((_, i) => t.rows[0].cells[i].textContent.trim()).map((c) => celdaCsv(c.textContent.replace(/ ↕$/, ''))).join(';')).join('\r\n');
+}
+
+function botonesExportar(nombre, obtenerTabla, filtros) {
+  const csv = botonera('Exportar a Excel (CSV)', null, 'simple');
+  csv.onclick = () => ocupar(csv, async () => {
+    const url = URL.createObjectURL(new Blob([csvDeTabla(await obtenerTabla())], { type: 'text/csv;charset=utf-8' }));
+    const a = h('a', { href: url, download: 'RUNO ' + nombre + ' ' + hoyLocal() + '.csv', target: '_self' });
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  });
+  const pdf = botonera('Imprimir o guardar PDF', null, 'simple');
+  pdf.onclick = () => ocupar(pdf, async () => {
+    const t = await obtenerTabla();
+    t.querySelectorAll('button').forEach((b) => b.replaceWith(b.closest('th') ? b.textContent.replace(/ ↕$/, '') : ''));
+    imprimir(h('div', { class: 'reporte' }, h('h2', {}, E.config.empresa.nombreComercial + ' · ' + nombre), h('p', {}, [filtros && filtros(), 'Emitido el ' + fecha(hoyLocal())].filter(Boolean).join(' · ')), t, pieRuno()));
+  });
+  return h('div', { class: 'exportar' }, csv, pdf);
+}
+/** Para listas que ya están completas en el navegador. */
+const exportarTabla = (nombre, obtener) => botonesExportar(nombre, async () => { const t = obtener(); if (!t || !t.matches('table')) throw new ErrorCampo('No hay registros para exportar.'); return t.cloneNode(true); });
+const hoyLocal = () => new Intl.DateTimeFormat('en-CA', { timeZone: E.config.regional.zonaHoraria }).format(new Date());
+const pieRuno = () => h('p', { class: 'pieruno' }, h('img', { src: RUNO.icono, alt: '' }), 'Generado con RUNO ERP');
 
 function errorCarga(e, reintentar) {
   return h('div', { class: 'aviso mal' }, h('span', {}, e.message), h('button', { class: 'boton', type: 'button', onclick: reintentar }, 'Reintentar'));

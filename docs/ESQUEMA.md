@@ -1,4 +1,4 @@
-# Esquema de datos (versión 2)
+# Esquema de datos (versión 3)
 
 Generado con `npm run esquema`. La primera columna de cada hoja es su identificador.
 
@@ -32,6 +32,12 @@ Sesiones emitidas. `sesionId` es el hash del token; el token nunca se guarda.
 
 `sesionId` · `usuarioId` · `creadoEn` · `venceEn` · `revocadaEn`
 
+### Respaldos
+
+Copias hechas, con su verificación.
+
+`respaldoId` · `empresaId` · `nombre` · `spreadsheetId` · `fechaHora` · `resultado` · `detalle` · `filas`
+
 ### Operaciones
 
 Marca de idempotencia: una fila por escritura confirmada, con su resultado.
@@ -60,7 +66,7 @@ Parámetros de la empresa en JSON.
 
 ### Contadores
 
-Última numeración de ventas y cobros.
+Última numeración de ventas, cobros, ingresos y códigos internos.
 
 `contadorId` · `valor`
 
@@ -72,9 +78,15 @@ Categorías y subcategorías (`padreId`, un nivel).
 
 ### Productos
 
-Maestro. `costo` y `precio` son por unidad base; vacío = pendiente de cargar.
+Maestro. `costo` y `precio` son por unidad base; vacío = pendiente de cargar. `kgPorUnidad` permite operar por pieza lo que se lleva por kg y al revés. `revisar` = motivo por el que falta validarlo. `codigoBarras` quedó de la 0.3.0: hoy se usa CodigosBarras.
 
-`productoId` · `sku` · `nombre` · `descripcion` · `marca` · `categoriaId` · `unidadBase` · `costo` · `precio` · `stockMinimo` · `stockSeguridad` · `puntoReposicion` · `stockObjetivo` · `codigoBarras` · `ubicacion` · `estado` · `version` · `creadoEn` · `modificadoEn`
+`productoId` · `sku` · `nombre` · `descripcion` · `marca` · `categoriaId` · `unidadBase` · `costo` · `precio` · `stockMinimo` · `stockSeguridad` · `puntoReposicion` · `stockObjetivo` · `codigoBarras` · `ubicacion` · `estado` · `version` · `creadoEn` · `modificadoEn` · `kgPorUnidad` · `controlaVencimiento` · `revisar`
+
+### CodigosBarras
+
+Uno a muchos por producto. Cada lectura suma `cantidad` × factor de la presentación. `origen`: FABRICANTE o INTERNO.
+
+`codigoId` · `codigo` · `productoId` · `presentacionId` · `cantidad` · `origen` · `estado` · `creadoEn` · `modificadoEn`
 
 ### Presentaciones
 
@@ -93,6 +105,48 @@ Saldo por producto, en unidad base. Siempre igual a la suma de MovStock.
 Movimientos. `cantidadBase` lleva signo. No se modifica ni borra.
 
 `movStockId` · `fecha` · `fechaHora` · `productoId` · `tipo` · `cantidad` · `unidad` · `factor` · `cantidadBase` · `stockPosterior` · `costoUnitario` · `refTipo` · `refId` · `motivo` · `usuarioId` · `opId`
+
+### Lotes
+
+Solo de productos con control de vencimiento. `saldo` en unidad base.
+
+`loteId` · `productoId` · `codigo` · `vencimiento` · `cantidadInicial` · `saldo` · `ingresoId` · `creadoEn` · `modificadoEn`
+
+### MovLotes
+
+Entradas y salidas de cada lote, con signo.
+
+`movLoteId` · `loteId` · `productoId` · `cantidad` · `refTipo` · `refId` · `fechaHora` · `opId`
+
+### Proveedores
+
+Proveedores registrados.
+
+`proveedorId` · `nombre` · `cuit` · `telefono` · `email` · `direccion` · `observaciones` · `estado` · `version` · `creadoEn` · `modificadoEn`
+
+### MovProveedores
+
+Cuenta de cada proveedor; positivo aumenta lo que se le debe.
+
+`movProveedorId` · `fecha` · `fechaHora` · `proveedorId` · `tipo` · `importe` · `refTipo` · `refId` · `detalle` · `usuarioId` · `opId`
+
+### Ingresos
+
+Cabecera de compra. `recepcion`: PENDIENTE, PARCIAL, COMPLETA o CERRADA (con faltantes).
+
+`ingresoId` · `numero` · `fecha` · `fechaHora` · `usuarioId` · `usuarioNombre` · `proveedorId` · `proveedorNombre` · `comprobante` · `subtotal` · `descuento` · `adicionales` · `adicionalesDetalle` · `distribucion` · `total` · `pagado` · `pendiente` · `recepcion` · `observaciones` · `estado` · `anuladaEn` · `anuladaPor` · `anulacionMotivo` · `opId`
+
+### IngresosDetalle
+
+Líneas. `costoFinalBase` = (importe − descuento + adicional) ÷ cantidad en unidad base.
+
+`detalleId` · `ingresoId` · `linea` · `productoId` · `productoNombre` · `presentacionId` · `presentacionNombre` · `factor` · `cantidad` · `cantidadBase` · `recibidaBase` · `canceladaBase` · `costoUnitario` · `importe` · `descuento` · `adicional` · `costoFinalBase`
+
+### Recepciones
+
+Cada llegada de mercadería, con su lote.
+
+`recepcionId` · `ingresoId` · `detalleId` · `productoId` · `cantidadBase` · `loteId` · `fecha` · `fechaHora` · `usuarioId` · `opId`
 
 ### Clientes
 
@@ -171,6 +225,12 @@ Gastos operativos.
 Retiros de socios, separados de los gastos.
 
 `retiroId` · `fecha` · `fechaHora` · `socioId` · `importe` · `medioId` · `nota` · `usuarioId` · `estado` · `anuladaEn` · `anuladaPor` · `anulacionMotivo` · `opId`
+
+### Aportes
+
+Una fila por socio; `grupoId` une las partes de un mismo aporte.
+
+`aporteId` · `grupoId` · `fecha` · `fechaHora` · `socioId` · `importe` · `porcentaje` · `medioId` · `nota` · `usuarioId` · `estado` · `anuladaEn` · `anuladaPor` · `anulacionMotivo` · `opId`
 
 ### Operaciones
 

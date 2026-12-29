@@ -73,12 +73,16 @@ function prepararLineas_(ctx, items, clienteId) {
   const agregar = (it, combo) => {
     const p = ctx.db.porId('Productos', it.productoId);
     if (!p || p.estado !== 'ACTIVO') fallo_('Hay un producto inexistente o inactivo.');
-    const pres = presentacionDe_(ctx, p, it.presentacionId);
+    const pres = presentacionDe_(ctx, p, it.presentacionId, it.pesoUnidad);
     if (pres.precio === null) fallo_(p.nombre + ' no tiene precio cargado.');
-    const mismo = (x) => x.productoId === p.productoId && x.presentacionId === pres.presentacionId;
+    // Por unidad alternativa se calcula en unidad base: mismo precio por kg, mismas promociones y mismo precio especial.
+    const alt = pres.presentacionId === ALTERNATIVA;
+    const cantidadBase = redondear_(it.cantidad * pres.factor, 3);
+    if (!cantidadBase) fallo_('La cantidad de ' + p.nombre + ' es demasiado chica.');
+    const mismo = (x) => x.productoId === p.productoId && x.presentacionId === (alt ? null : pres.presentacionId);
     const especial = especiales.find(mismo);
     lineas.push({
-      producto: p, pres, precio: pres.precio, cantidad: it.cantidad, cantidadBase: redondear_(it.cantidad * pres.factor, 3), combo, manual: it.manual || null,
+      producto: p, pres, precio: alt ? p.precio : pres.precio, cantidad: alt ? cantidadBase : it.cantidad, cantidadVista: it.cantidad, cantidadBase, combo, manual: it.manual || null,
       especial: especial ? especial.precio : null, promos: promos.filter((x) => x.tipo !== 'COMBO' && mismo(x))
     });
   };
@@ -100,7 +104,7 @@ function prepararLineas_(ctx, items, clienteId) {
       const valor = numero_(it.descuentoValor, 'Descuento de ' + nombre, { obligatorio: true, min: 0, max: tipo === 'PORCENTAJE' ? 100 : undefined });
       if (valor) manual = { tipo, valor };
     }
-    agregar({ productoId: it.productoId, presentacionId: it.presentacionId, cantidad, manual }, null);
+    agregar({ productoId: it.productoId, presentacionId: it.presentacionId, pesoUnidad: it.pesoUnidad, cantidad, manual }, null);
   });
   if (!lineas.length) fallo_('Agregá al menos un producto.');
   return { lineas, combos };
@@ -114,7 +118,7 @@ function calcularLineas_(ctx, items, globalPorc, clienteId) {
     if (!c.bruto) fallo_('El importe de ' + l.producto.nombre + ' es cero.');
     if (c.dto > c.bruto) fallo_('El descuento de ' + l.producto.nombre + ' supera su importe.');
     if (l.combo !== null) { c.promocionId = combos[l.combo].promocion.promocionId; c.nombre = combos[l.combo].promocion.nombre; }
-    return Object.assign({ producto: l.producto, pres: l.pres, cantidad: l.cantidad, cantidadBase: l.cantidadBase }, c);
+    return Object.assign({ producto: l.producto, pres: l.pres, cantidad: l.cantidadVista, cantidadBase: l.cantidadBase }, c);
   });
 }
 
@@ -262,6 +266,7 @@ function anularVenta_(ctx, datos) {
       factor: d.factor, cantidadBase: d.cantidadBase, refTipo: 'VENTA', refId: v.ventaId, motivo, costoUnitario: d.costoUnitario
     });
   });
+  revertirLotes_(ctx, 'VENTA', v.ventaId);
   revertirDinero_(ctx, 'VENTA', v.ventaId);
   if (v.pendiente) moverCuenta_(ctx, v.clienteId, 'ANULACION_CARGO', -v.pendiente, 'VENTA', v.ventaId);
   return { ventaId: v.ventaId };

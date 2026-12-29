@@ -43,6 +43,8 @@ class Db {
       filas.push(obj);
       indice.set(String(obj[clave]), obj);
     }
+    // Altas de la operación en curso anteriores a esta lectura.
+    (this.tx ? this.tx.altas : []).filter((a) => a.tabla === tabla).forEach((a) => { filas.push(a.fila); indice.set(String(a.fila[clave]), a.fila); });
     return (this.cache[tabla] = { filas, indice, cabecera });
   }
 
@@ -80,6 +82,7 @@ class Db {
 class Tx {
   constructor(db, meta) {
     this.db = db;
+    db.tx = this;
     this.meta = meta; // { opId, accion, usuario, empresaId, huella, ahora }
     this.altas = [];
     this.cambios = new Map();

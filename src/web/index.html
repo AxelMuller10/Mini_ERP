@@ -11,8 +11,13 @@
   <div id="impresion"></div>
   <script>const INICIO = <?!= inicio ?>;</script>
   <script><?!= calculo ?></script>
+  <?!= incluir_('web/marca'); ?>
   <?!= incluir_('web/nucleo'); ?>
+  <?!= incluir_('web/codigos'); ?>
   <?!= incluir_('web/ventas'); ?>
+  <?!= incluir_('web/ingresos'); ?>
+  <?!= incluir_('web/inventario'); ?>
+  <?!= incluir_('web/kpis'); ?>
   <?!= incluir_('web/vistas'); ?>
   <?!= incluir_('web/inicio'); ?>
 </body>

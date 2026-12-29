@@ -11,7 +11,7 @@ function accionesAdministracion_() {
     'usuarios.guardar': { ambito: 'empresa', permiso: 'usuarios.administrar', escribe: true, base: 'central', fn: guardarUsuario_ },
     'config.leer': { ambito: 'empresa', fn: (c) => c.config },
     'config.guardar': { ambito: 'empresa', permiso: 'config.administrar', escribe: true, fn: guardarConfig_ },
-    'auditoria.listar': { ambito: 'empresa', permiso: 'auditoria.ver', fn: listarAuditoria_ }
+    'plataforma.auditoria': { ambito: 'plataforma', fn: listarAuditoria_ }
   };
 }
 
@@ -31,7 +31,7 @@ function crearEmpresa_(ctx, datos) {
   const slug = texto_(datos.slug, 'Identificador', { obligatorio: true, max: 40 });
   if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug)) fallo_('Identificador: usá minúsculas, números y guiones.');
   const adminEmail = email_(datos.adminEmail);
-  const adminNombre = texto_(datos.adminNombre, 'Nombre del administrador', { obligatorio: true, max: 80 });
+  const adminNombre = texto_(datos.adminNombre, 'Nombre del dueño', { obligatorio: true, max: 80 });
   const empresaId = conBloqueo_(() => {
     const db = dbCentral_();
     const existe = db.filas('Empresas').find((e) => e.slug === slug);
@@ -44,7 +44,7 @@ function crearEmpresa_(ctx, datos) {
     tx.insertar('Empresas', { empresaId: id, slug, nombre, estado: 'CREANDO', creadoEn: ctx.ahora, modificadoEn: ctx.ahora });
     const u = asegurarUsuario_(tx, adminEmail, ctx.ahora);
     tx.insertar('Membresias', {
-      membresiaId: nuevoId_('mem'), usuarioId: u.usuarioId, empresaId: id, nombre: adminNombre, rol: 'ADMINISTRADOR',
+      membresiaId: nuevoId_('mem'), usuarioId: u.usuarioId, empresaId: id, nombre: adminNombre, rol: 'DUENO',
       permisosExtra: '[]', permisosQuitados: '[]', estado: 'ACTIVO', creadoEn: ctx.ahora, modificadoEn: ctx.ahora
     });
     tx.meta.empresaId = id;
@@ -66,7 +66,7 @@ function completarEmpresa_(ctx, empresaId) {
     if (e.spreadsheetId) {
       ss = SpreadsheetApp.openById(e.spreadsheetId);
     } else {
-      ss = SpreadsheetApp.create('ERP · ' + e.nombre);
+      ss = SpreadsheetApp.create('RUNO · ' + e.nombre);
       const tx = txSistema_(ctx, db, 'plataforma.planilla');
       tx.actualizar('Empresas', empresaId, { spreadsheetId: ss.getId(), modificadoEn: ctx.ahora });
       tx.auditar('PLANILLA_CREADA', 'Empresa', empresaId);
@@ -83,9 +83,11 @@ function completarEmpresa_(ctx, empresaId) {
     const sembradas = Object.keys(inicial).filter((k) => !dbe.porId('Config', k));
     sembradas.forEach((k) => txe.insertar('Config', { clave: k, valor: JSON.stringify(inicial[k]), modificadoEn: ctx.ahora, modificadoPor: ctx.usuario.usuarioId }));
     const v = dbe.porId('Esquema', 'version');
+    const versionPrevia = v ? v.valor : VERSION_ESQUEMA;
     if (!v) txe.insertar('Esquema', { clave: 'version', valor: VERSION_ESQUEMA, modificadoEn: ctx.ahora });
     else if (v.valor !== VERSION_ESQUEMA) txe.actualizar('Esquema', 'version', { valor: VERSION_ESQUEMA, modificadoEn: ctx.ahora });
     if (sembradas.length) cambios.push('parámetros: ' + sembradas.join(', '));
+    if (versionPrevia < 3) cambios.push.apply(cambios, migrarA3_(ctx, txe));
     if (cambios.length || !v || v.valor !== VERSION_ESQUEMA) {
       txe.auditar('ESTRUCTURA_COMPLETADA', 'Empresa', empresaId, null, cambios);
       txe.confirmar({});
@@ -101,6 +103,31 @@ function completarEmpresa_(ctx, empresaId) {
     CacheService.getScriptCache().remove('directorio');
     return { empresaId, cambios, problemas };
   });
+}
+
+/** Datos de la 0.3.0: código de barras único por producto y colores provisorios. No pisa lo que el comercio haya personalizado. */
+function migrarA3_(ctx, tx) {
+  const hechos = [];
+  const usados = {};
+  tx.db.filas('CodigosBarras').forEach((c) => { usados[c.codigo] = true; });
+  const conCodigo = tx.db.filas('Productos').filter((p) => p.codigoBarras !== null && !usados[codigoNormal_(p.codigoBarras)]);
+  conCodigo.forEach((p) => {
+    const codigo = codigoNormal_(p.codigoBarras);
+    if (usados[codigo]) return;
+    usados[codigo] = true;
+    tx.insertar('CodigosBarras', {
+      codigoId: nuevoId_('cod'), codigo, productoId: p.productoId, cantidad: 1, origen: 'FABRICANTE', estado: 'ACTIVO', creadoEn: ctx.ahora, modificadoEn: ctx.ahora
+    });
+  });
+  if (conCodigo.length) hechos.push('códigos de barras: ' + conCodigo.length);
+  const fila = tx.db.porId('Config', 'marca');
+  const marca = JSON.parse(fila.valor);
+  if (marca.colorPrimario === '#17494d' && marca.colorSecundario === '#b4552d') {
+    Object.assign(marca, { colorPrimario: '#141b2d', colorSecundario: '#14968a' });
+    tx.actualizar('Config', 'marca', { valor: JSON.stringify(marca), modificadoEn: ctx.ahora, modificadoPor: ctx.usuario.usuarioId });
+    hechos.push('colores de RUNO');
+  }
+  return hechos;
 }
 
 function txSistema_(ctx, db, accion) {
@@ -128,9 +155,9 @@ function asegurarUsuario_(tx, email, ahora) {
 function listarUsuarios_(ctx) {
   const dir = directorio_();
   return {
-    permisos: PERMISOS, roles: ROLES,
+    permisos: Object.keys(PERMISOS).filter((p) => SOLO_DUENO.indexOf(p) < 0).reduce((r, p) => { r[p] = PERMISOS[p]; return r; }, {}), roles: ROLES,
     filas: dir.membresias.filter((m) => m.empresaId === ctx.empresaId).map((m) => ({
-      membresiaId: m.membresiaId, nombre: m.nombre, rol: m.rol, estado: m.estado,
+      membresiaId: m.membresiaId, nombre: m.nombre, rol: rolDe_(m), estado: m.estado,
       email: dir.usuarios.find((u) => u.usuarioId === m.usuarioId).email, permisos: permisosDe_(m), soyYo: m.usuarioId === ctx.usuario.usuarioId
     }))
   };
@@ -143,7 +170,7 @@ function guardarUsuario_(ctx, datos) {
   const nombre = texto_(datos.nombre, 'Nombre', { obligatorio: true, max: 80 });
   let extra = [], quitados = [];
   if (rol === 'OPERADOR' && datos.permisos) {
-    const pedidos = lista_(datos.permisos, 'Permisos', 100).map((p) => uno_(p, Object.keys(PERMISOS), 'Permisos'));
+    const pedidos = lista_(datos.permisos, 'Permisos', 100).map((p) => uno_(p, Object.keys(PERMISOS).filter((x) => SOLO_DUENO.indexOf(x) < 0), 'Permisos'));
     extra = pedidos.filter((p) => ROLES.OPERADOR.indexOf(p) < 0);
     quitados = ROLES.OPERADOR.filter((p) => pedidos.indexOf(p) < 0);
   }
@@ -167,8 +194,8 @@ function guardarUsuario_(ctx, datos) {
     }, cambios));
     ctx.tx.auditar('USUARIO_AUTORIZADO', 'Membresia', m.membresiaId, null, Object.assign({ email: u.email }, resumenMembresia_(m)));
   }
-  const admins = db.filas('Membresias').filter((x) => x.empresaId === ctx.empresaId && x.rol === 'ADMINISTRADOR' && x.estado === 'ACTIVO');
-  if (!admins.length) throw new ErrorApp('ULTIMO_ADMIN', 'La empresa debe conservar al menos un administrador activo.');
+  const admins = db.filas('Membresias').filter((x) => x.empresaId === ctx.empresaId && rolDe_(x) === 'DUENO' && x.estado === 'ACTIVO');
+  if (!admins.length) throw new ErrorApp('ULTIMO_ADMIN', 'La empresa debe conservar al menos un dueño activo.');
   return { membresiaId: m.membresiaId };
 }
 
@@ -187,19 +214,19 @@ function leerConfig_(db) {
 const CONFIG_LISTAS = ['canales', 'mediosPago', 'categoriasGasto', 'unidades', 'socios'];
 
 function guardarConfig_(ctx, datos) {
-  const claves = ['empresa', 'marca', 'ventas'].concat(CONFIG_LISTAS);
+  const claves = ['empresa', 'marca', 'ventas', 'inventario', 'compras'].concat(CONFIG_LISTAS);
   const recibidas = Object.keys(datos);
   if (!recibidas.length) fallo_('No hay cambios.');
   recibidas.forEach((clave) => {
     uno_(clave, claves, 'Parámetro');
-    const antes = leerConfig_(ctx.db)[clave];
+    const antes = ctx.config[clave];
     const valor = validarConfig_(clave, datos[clave], antes);
     if (JSON.stringify(antes) === JSON.stringify(valor)) return;
     ctx.tx.actualizar('Config', clave, { valor: JSON.stringify(valor), modificadoEn: ctx.ahora, modificadoPor: ctx.usuario.usuarioId });
     ctx.tx.auditar('CONFIG_MODIFICADA', 'Config', clave, sinLogo_(antes), sinLogo_(valor));
   });
   if (!ctx.tx.auditorias) fallo_('No hay cambios.');
-  return leerConfig_(ctx.db);
+  return Object.assign(configInicial_(''), leerConfig_(ctx.db));
 }
 
 function sinLogo_(v) { return v && v.logo ? Object.assign({}, v, { logo: '[imagen]' }) : v; }
@@ -229,6 +256,20 @@ function validarConfig_(clave, v, antes) {
       globalSobrePromociones: v.globalSobrePromociones === true
     };
   }
+  if (clave === 'inventario') {
+    objeto_(v, 'Inventario');
+    return {
+      umbralGeneral: numero_(v.umbralGeneral, 'Umbral general', { min: 0, decimales: 3 }),
+      diasVencimiento: numero_(v.diasVencimiento, 'Días de aviso de vencimiento', { obligatorio: true, min: 1, max: 365, decimales: 0 })
+    };
+  }
+  if (clave === 'compras') {
+    objeto_(v, 'Ingresos');
+    return {
+      actualizarCosto: uno_(v.actualizarCosto, ['ULTIMO', 'PROMEDIO', 'NO'], 'Costo del producto'),
+      distribucion: uno_(v.distribucion, ['VALOR', 'CANTIDAD'], 'Reparto de gastos adicionales')
+    };
+  }
   // Listas: los elementos usados en el historial no se borran, se desactivan.
   const ids = {};
   const nuevos = lista_(v, clave, 60).map((x) => {
@@ -252,11 +293,18 @@ function elegir_(ctx, clave, id, nombre) {
 
 /* ---- Auditoría ---- */
 
+/** Solo Super Admin. Une el registro central con el de cada empresa (o el de una sola). */
 function listarAuditoria_(ctx, datos) {
-  const zona = ctx.config.regional.zonaHoraria;
-  const central = dbCentral_().filas('Auditoria').filter((a) => a.empresaId === ctx.empresaId);
-  const filas = ctx.db.filas('Auditoria').concat(central).map((a) => Object.assign({}, a, {
-    fecha: Utilities.formatDate(new Date(a.fechaHora), zona, 'yyyy-MM-dd')
+  const dir = directorio_();
+  const nombres = {};
+  dir.empresas.forEach((e) => { nombres[e.empresaId] = e.nombre; });
+  let filas = dbCentral_().filas('Auditoria').filter((a) => !datos.empresaId || a.empresaId === datos.empresaId);
+  dir.empresas.filter((e) => e.spreadsheetId && (!datos.empresaId || e.empresaId === datos.empresaId)).forEach((e) => {
+    filas = filas.concat(new Db(e.spreadsheetId, TABLAS_EMPRESA).filas('Auditoria'));
+  });
+  const zona = 'America/Argentina/Buenos_Aires';
+  filas = filas.map((a) => Object.assign({}, a, {
+    fecha: Utilities.formatDate(new Date(a.fechaHora), zona, 'yyyy-MM-dd'), empresa: nombres[a.empresaId] || 'Plataforma'
   })).sort((a, b) => (a.fechaHora < b.fechaHora ? 1 : -1));
   const q = normalizar_(datos.q);
   return paginar_(filtrarFechas_(filas, datos).filter((a) => !q || normalizar_([a.accion, a.entidad, a.usuarioEmail, a.entidadId].join(' ')).indexOf(q) >= 0), datos);
@@ -269,7 +317,8 @@ function listarAuditoria_(ctx, datos) {
  */
 function doGet(e) {
   const p = (e && e.parameter) || {};
-  const inicio = { version: VERSION_APP };
+  const recursos = String(props_().getProperty('RECURSOS_URL') || '');
+  const inicio = { version: VERSION_APP, recursos: /^https:\/\/[\w.-]+\/([\w.-]+\/)*$/.test(recursos) ? recursos : '' };
   if (p.code) {
     try { inicio.ticket = recibirCodigo_(p.code, p.state); } catch (err) { inicio.errorIngreso = errorPublico_(err).mensaje; }
   } else if (p.error) {
@@ -278,9 +327,11 @@ function doGet(e) {
   const plantilla = HtmlService.createTemplateFromFile('index');
   plantilla.inicio = JSON.stringify(inicio).replace(/</g, '\\u003c');
   // El navegador usa exactamente el mismo cálculo que el servidor, tomado de su código fuente.
-  plantilla.calculo = [redondear_, cent_, pesos_, repartir_, calcularVenta_].map(String).join('\n');
-  return plantilla.evaluate().setTitle('Gestión comercial')
-    .addMetaTag('viewport', 'width=device-width, initial-scale=1');
+  plantilla.calculo = [redondear_, cent_, pesos_, repartir_, calcularVenta_, codigoNormal_, equivalencia_].map(String).join('\n');
+  const pagina = plantilla.evaluate().setTitle('RUNO ERP').addMetaTag('viewport', 'width=device-width, initial-scale=1');
+  // Google exige que el ícono de la pestaña sea una dirección pública; sin RECURSOS_URL queda el suyo.
+  if (inicio.recursos) { try { pagina.setFaviconUrl(inicio.recursos + 'icono.png'); } catch (err) { console.error('Ícono: ' + err); } }
+  return pagina;
 }
 
 function incluir_(archivo) { return HtmlService.createHtmlOutputFromFile(archivo).getContent(); }
@@ -312,7 +363,8 @@ function acciones_() {
     'ingreso.canjear': { ambito: 'publico', fn: (c, d) => canjearTicket_(d) },
     'ingreso.salir': { ambito: 'publico', fn: (c) => cerrarSesion_(c.token) },
     'contexto': { ambito: 'usuario', fn: contexto_ }
-  }, accionesAdministracion_(), accionesProductos_(), accionesPromociones_(), accionesClientes_(), accionesVentas_(), accionesFinanzas_());
+  }, accionesAdministracion_(), accionesProductos_(), accionesPromociones_(), accionesClientes_(), accionesVentas_(), accionesFinanzas_(),
+    accionesCodigos_(), accionesInventario_(), accionesIngresos_(), accionesSocios_(), accionesKpis_(), accionesRespaldos_());
 }
 
 function ejecutar_(peticion) {
@@ -356,15 +408,19 @@ function esPlataforma_(usuario) {
   return usuario.email === String(props_().getProperty('PLATAFORMA_EMAIL') || '').toLowerCase();
 }
 
-/** Resuelve la empresa SOLO a partir de las membresías del usuario identificado. */
+const NOMBRE_SUPER = 'Super Admin';
+
+/** Resuelve la empresa a partir de la identidad verificada: sus membresías o, si es el Super Admin, cualquier empresa activa. */
 function autorizar_(ctx, empresaId, nombreAccion, accion) {
   const dir = directorio_();
-  const m = dir.membresias.find((x) => x.usuarioId === ctx.usuario.usuarioId && x.empresaId === empresaId && x.estado === 'ACTIVO');
+  // El Super Admin entra a cualquier empresa activa; sus acciones quedan auditadas con su cuenta.
+  const m = ctx.esPlataforma ? { nombre: NOMBRE_SUPER, rol: 'SUPER_ADMIN' }
+    : dir.membresias.find((x) => x.usuarioId === ctx.usuario.usuarioId && x.empresaId === empresaId && x.estado === 'ACTIVO');
   const empresa = m && dir.empresas.find((x) => x.empresaId === empresaId && x.estado === 'ACTIVA');
   if (!empresa) throw new ErrorApp('SIN_ACCESO', 'No tenés acceso a esa empresa.');
   ctx.empresaId = empresa.empresaId;
   ctx.membresia = m;
-  ctx.permisos = permisosDe_(m);
+  ctx.permisos = ctx.esPlataforma ? Object.keys(PERMISOS) : permisosDe_(m);
   ctx.puede = (p) => ctx.permisos.indexOf(p) >= 0;
   ctx.db = new Db(empresa.spreadsheetId, TABLAS_EMPRESA);
   if (accion.permiso && !ctx.puede(accion.permiso)) {
@@ -376,7 +432,8 @@ function autorizar_(ctx, empresaId, nombreAccion, accion) {
 }
 
 function cargarConfig_(ctx) {
-  ctx.config = leerConfig_(ctx.db);
+  // Los parámetros agregados en una versión nueva valen por defecto hasta que se completen en la planilla.
+  ctx.config = Object.assign(configInicial_(''), leerConfig_(ctx.db));
   ctx.hoy = Utilities.formatDate(new Date(ctx.ahora), ctx.config.regional.zonaHoraria, 'yyyy-MM-dd');
 }
 
@@ -400,9 +457,16 @@ function registrarDenegado_(ctx, accion) {
 
 function contexto_(ctx) {
   const dir = directorio_();
+  if (ctx.esPlataforma) {
+    return {
+      email: ctx.usuario.email, esPlataforma: true, empresas: dir.empresas.filter((e) => e.estado === 'ACTIVA').map((e) => ({
+        empresaId: e.empresaId, nombre: e.nombre, rol: 'SUPER_ADMIN', usuarioNombre: NOMBRE_SUPER, permisos: Object.keys(PERMISOS)
+      }))
+    };
+  }
   const empresas = dir.membresias.filter((m) => m.usuarioId === ctx.usuario.usuarioId && m.estado === 'ACTIVO').map((m) => {
     const e = dir.empresas.find((x) => x.empresaId === m.empresaId && x.estado === 'ACTIVA');
-    return e && { empresaId: e.empresaId, nombre: e.nombre, rol: m.rol, usuarioNombre: m.nombre, permisos: permisosDe_(m) };
+    return e && { empresaId: e.empresaId, nombre: e.nombre, rol: rolDe_(m), usuarioNombre: m.nombre, permisos: permisosDe_(m) };
   }).filter(Boolean);
   return { email: ctx.usuario.email, esPlataforma: ctx.esPlataforma, empresas };
 }
@@ -677,6 +741,74 @@ function anularCobro_(ctx, datos) {
   return { saldo: moverCuenta_(ctx, fila.clienteId, 'ANULACION_PAGO', fila.total, 'COBRO', fila.cobroId) };
 }
 
+// ===== Codigos.js =====
+/**
+ * Códigos de barras. Un producto puede tener varios; cada código dice a qué presentación corresponde y cuántas representa.
+ * Factor de conversión de una lectura = cantidad × equivalencia de la presentación.
+ */
+function accionesCodigos_() {
+  return {
+    'codigos.vincular': { ambito: 'empresa', permiso: 'codigos.vincular', escribe: true, fn: vincular_ },
+    'codigos.generar': { ambito: 'empresa', permiso: 'codigos.vincular', escribe: true, fn: generarCodigos_ },
+    'codigos.quitar': { ambito: 'empresa', permiso: 'productos.editar', escribe: true, fn: quitarCodigo_ }
+  };
+}
+
+/** Caracteres imprimibles en Code 128. */
+function codigoValido_(v) {
+  const c = codigoNormal_(texto_(typeof v === 'number' ? String(v) : v, 'Código de barras', { obligatorio: true, max: 40 }));
+  if (!/^[\x21-\x7e]{3,40}$/.test(c)) fallo_('Código de barras inválido: usá de 3 a 40 letras, números o signos, sin espacios.');
+  return c;
+}
+
+function vincular_(ctx, datos) {
+  const codigo = codigoValido_(datos.codigo);
+  const p = ctx.db.porId('Productos', datos.productoId) || fallo_('Producto inexistente.');
+  if (datos.presentacionId === ALTERNATIVA) fallo_('Vinculá el código a la unidad base o a una presentación.');
+  const pres = presentacionDe_(ctx, p, datos.presentacionId);
+  const cantidad = numero_(datos.cantidad, 'Cantidad por lectura', { mayorQue: 0, decimales: 3 }) || 1;
+  const usado = ctx.db.filas('CodigosBarras').find((c) => String(c.codigo) === codigo && c.estado === 'ACTIVO');
+  if (usado) {
+    const otro = ctx.db.porId('Productos', usado.productoId);
+    throw new ErrorApp('DUPLICADO', 'El código ' + codigo + ' ya pertenece a ' + (otro ? otro.nombre : 'otro producto') + '.');
+  }
+  const fila = { codigo, productoId: p.productoId, presentacionId: pres.presentacionId, cantidad, origen: datos.interno === true ? 'INTERNO' : 'FABRICANTE', estado: 'ACTIVO' };
+  const codigoId = nuevoId_('cod');
+  ctx.tx.insertar('CodigosBarras', Object.assign({ codigoId, creadoEn: ctx.ahora, modificadoEn: ctx.ahora }, fila));
+  ctx.tx.auditar('CODIGO_VINCULADO', 'Producto', p.productoId, null, fila);
+  return { codigoId, codigo };
+}
+
+function quitarCodigo_(ctx, datos) {
+  const c = ctx.db.porId('CodigosBarras', datos.codigoId);
+  if (!c || c.estado !== 'ACTIVO') throw new ErrorApp('NO_ENCONTRADO', 'El código no existe.');
+  ctx.tx.actualizar('CodigosBarras', c.codigoId, { estado: 'INACTIVO', modificadoEn: ctx.ahora });
+  ctx.tx.auditar('CODIGO_QUITADO', 'Producto', c.productoId, { codigo: c.codigo }, null);
+  return {};
+}
+
+/** EAN-13 con prefijo 20: rango que GS1 reserva para uso interno de cada comercio, así no choca con códigos de fabricantes. */
+function eanInterno_(numero) {
+  const doce = '20' + ('0000000000' + numero).slice(-10);
+  const suma = doce.split('').reduce((a, d, i) => a + Number(d) * (i % 2 ? 3 : 1), 0);
+  return doce + ((10 - (suma % 10)) % 10);
+}
+
+/** Genera códigos para los productos indicados que todavía no tengan ninguno. */
+function generarCodigos_(ctx, datos) {
+  const con = {};
+  ctx.db.filas('CodigosBarras').forEach((c) => { if (c.estado === 'ACTIVO') con[c.productoId] = true; });
+  const generados = [];
+  lista_(datos.productoIds, 'Productos', 200).forEach((id) => {
+    if (con[id]) return;
+    con[id] = true;
+    const { codigo } = vincular_(ctx, { codigo: eanInterno_(siguienteNumero_(ctx, 'codigoInterno')), productoId: id, interno: true });
+    generados.push([id, codigo]);
+  });
+  if (!generados.length) fallo_('Todos los productos elegidos ya tienen código.');
+  return { generados };
+}
+
 // ===== Datos.js =====
 /**
  * Acceso a datos.
@@ -723,6 +855,8 @@ class Db {
       filas.push(obj);
       indice.set(String(obj[clave]), obj);
     }
+    // Altas de la operación en curso anteriores a esta lectura.
+    (this.tx ? this.tx.altas : []).filter((a) => a.tabla === tabla).forEach((a) => { filas.push(a.fila); indice.set(String(a.fila[clave]), a.fila); });
     return (this.cache[tabla] = { filas, indice, cabecera });
   }
 
@@ -760,6 +894,7 @@ class Db {
 class Tx {
   constructor(db, meta) {
     this.db = db;
+    db.tx = this;
     this.meta = meta; // { opId, accion, usuario, empresaId, huella, ahora }
     this.altas = [];
     this.cambios = new Map();
@@ -888,8 +1023,8 @@ function jsonCelda_(v) {
  * Para evolucionar: agregar columnas AL FINAL (o tablas) y subir VERSION_ESQUEMA.
  * asegurarEsquema_ aplica los agregados sin tocar los datos existentes.
  */
-const VERSION_APP = '0.3.0';
-const VERSION_ESQUEMA = 2;
+const VERSION_APP = '2.0.0';
+const VERSION_ESQUEMA = 3;
 
 const TABLAS_COMUNES = {
   Operaciones: ['opId', 'accion', 'usuarioId', 'huella', 'resultado', 'fechaHora'],
@@ -903,7 +1038,8 @@ const TABLAS_CENTRAL = Object.assign({
   Usuarios: ['usuarioId', 'email', 'googleSub', 'estado', 'creadoEn', 'modificadoEn'],
   Membresias: ['membresiaId', 'usuarioId', 'empresaId', 'nombre', 'rol', 'permisosExtra', 'permisosQuitados', 'estado',
     'creadoEn', 'modificadoEn'],
-  Sesiones: ['sesionId', 'usuarioId', 'creadoEn', 'venceEn', 'revocadaEn']
+  Sesiones: ['sesionId', 'usuarioId', 'creadoEn', 'venceEn', 'revocadaEn'],
+  Respaldos: ['respaldoId', 'empresaId', 'nombre', 'spreadsheetId', 'fechaHora', 'resultado', 'detalle', 'filas']
 }, TABLAS_COMUNES);
 
 const TABLAS_EMPRESA = Object.assign({
@@ -912,11 +1048,23 @@ const TABLAS_EMPRESA = Object.assign({
   Categorias: ['categoriaId', 'nombre', 'padreId', 'estado', 'creadoEn', 'modificadoEn'],
   Productos: ['productoId', 'sku', 'nombre', 'descripcion', 'marca', 'categoriaId', 'unidadBase', 'costo', 'precio',
     'stockMinimo', 'stockSeguridad', 'puntoReposicion', 'stockObjetivo', 'codigoBarras', 'ubicacion', 'estado',
-    'version', 'creadoEn', 'modificadoEn'],
+    'version', 'creadoEn', 'modificadoEn', 'kgPorUnidad', 'controlaVencimiento', 'revisar'],
+  CodigosBarras: ['codigoId', 'codigo', 'productoId', 'presentacionId', 'cantidad', 'origen', 'estado', 'creadoEn', 'modificadoEn'],
   Presentaciones: ['presentacionId', 'productoId', 'nombre', 'factor', 'precio', 'estado', 'creadoEn', 'modificadoEn'],
   Stock: ['productoId', 'cantidad', 'modificadoEn'],
   MovStock: ['movStockId', 'fecha', 'fechaHora', 'productoId', 'tipo', 'cantidad', 'unidad', 'factor', 'cantidadBase',
     'stockPosterior', 'costoUnitario', 'refTipo', 'refId', 'motivo', 'usuarioId', 'opId'],
+  Lotes: ['loteId', 'productoId', 'codigo', 'vencimiento', 'cantidadInicial', 'saldo', 'ingresoId', 'creadoEn', 'modificadoEn'],
+  MovLotes: ['movLoteId', 'loteId', 'productoId', 'cantidad', 'refTipo', 'refId', 'fechaHora', 'opId'],
+  Proveedores: ['proveedorId', 'nombre', 'cuit', 'telefono', 'email', 'direccion', 'observaciones', 'estado', 'version', 'creadoEn',
+    'modificadoEn'],
+  MovProveedores: ['movProveedorId', 'fecha', 'fechaHora', 'proveedorId', 'tipo', 'importe', 'refTipo', 'refId', 'detalle', 'usuarioId', 'opId'],
+  Ingresos: ['ingresoId', 'numero', 'fecha', 'fechaHora', 'usuarioId', 'usuarioNombre', 'proveedorId', 'proveedorNombre', 'comprobante',
+    'subtotal', 'descuento', 'adicionales', 'adicionalesDetalle', 'distribucion', 'total', 'pagado', 'pendiente', 'recepcion', 'observaciones',
+    'estado', 'anuladaEn', 'anuladaPor', 'anulacionMotivo', 'opId'],
+  IngresosDetalle: ['detalleId', 'ingresoId', 'linea', 'productoId', 'productoNombre', 'presentacionId', 'presentacionNombre', 'factor',
+    'cantidad', 'cantidadBase', 'recibidaBase', 'canceladaBase', 'costoUnitario', 'importe', 'descuento', 'adicional', 'costoFinalBase'],
+  Recepciones: ['recepcionId', 'ingresoId', 'detalleId', 'productoId', 'cantidadBase', 'loteId', 'fecha', 'fechaHora', 'usuarioId', 'opId'],
   Clientes: ['clienteId', 'nombre', 'telefono', 'email', 'direccion', 'observaciones', 'limiteCredito', 'estado',
     'version', 'creadoEn', 'modificadoEn'],
   SaldosClientes: ['clienteId', 'saldo', 'modificadoEn'],
@@ -944,6 +1092,8 @@ const TABLAS_EMPRESA = Object.assign({
   Gastos: ['gastoId', 'fecha', 'fechaHora', 'categoriaId', 'concepto', 'importe', 'medioId', 'observaciones',
     'usuarioId', 'estado', 'anuladaEn', 'anuladaPor', 'anulacionMotivo', 'opId'],
   Retiros: ['retiroId', 'fecha', 'fechaHora', 'socioId', 'importe', 'medioId', 'nota', 'usuarioId', 'estado',
+    'anuladaEn', 'anuladaPor', 'anulacionMotivo', 'opId'],
+  Aportes: ['aporteId', 'grupoId', 'fecha', 'fechaHora', 'socioId', 'importe', 'porcentaje', 'medioId', 'nota', 'usuarioId', 'estado',
     'anuladaEn', 'anuladaPor', 'anulacionMotivo', 'opId']
 }, TABLAS_COMUNES);
 
@@ -952,9 +1102,11 @@ function configInicial_(nombreEmpresa) {
   const lista = (pares) => pares.map(([id, nombre]) => ({ id, nombre, activo: true }));
   return {
     empresa: { nombreComercial: nombreEmpresa, telefono: '', email: '', direccion: '' },
-    marca: { colorPrimario: '#17494d', colorSecundario: '#b4552d', logo: '' },
+    marca: { colorPrimario: '#141b2d', colorSecundario: '#14968a', logo: '' },
     regional: { moneda: 'ARS', zonaHoraria: 'America/Argentina/Buenos_Aires' },
     ventas: { descuentoMaxPorc: 0, globalSobrePromociones: false },
+    inventario: { umbralGeneral: null, diasVencimiento: 30 },
+    compras: { actualizarCosto: 'ULTIMO', distribucion: 'VALOR' },
     canales: lista([['mostrador', 'Mostrador'], ['whatsapp', 'WhatsApp']]),
     mediosPago: lista([['efectivo', 'Efectivo'], ['transferencia', 'Transferencia bancaria'], ['debito', 'Tarjeta de débito'],
       ['credito', 'Tarjeta de crédito'], ['mercadopago', 'Mercado Pago']]),
@@ -975,7 +1127,8 @@ function asegurarEsquema_(ss, tablas) {
   Object.keys(tablas).forEach((nombre) => {
     const columnas = tablas[nombre];
     let hoja = ss.getSheetByName(nombre);
-    if (!hoja) {
+    const nueva = !hoja;
+    if (nueva) {
       hoja = ss.insertSheet(nombre);
       cambios.push('hoja ' + nombre);
     }
@@ -990,7 +1143,7 @@ function asegurarEsquema_(ss, tablas) {
       if (hoja.getMaxColumns() < necesarias) hoja.insertColumnsAfter(hoja.getMaxColumns(), necesarias - hoja.getMaxColumns());
       hoja.getRange(1, actuales.length + 1, 1, faltan.length).setValues([faltan]).setFontWeight('bold');
       hoja.setFrozenRows(1);
-      cambios.push(nombre + ': ' + faltan.join(', '));
+      if (!nueva) cambios.push(nombre + ': ' + faltan.join(', '));
     }
   });
   const sobrante = ss.getSheets().filter((h) => !tablas[h.getName()] && h.getLastRow() === 0);
@@ -1019,10 +1172,9 @@ function verificarEsquema_(ss, tablas) {
 }
 
 // ===== Finanzas.js =====
-/** Dinero, gastos, retiros de socios y resumen. Cada medio de pago lleva su propio saldo. */
+/** Dinero, gastos y resumen. Cada medio de pago lleva su propio saldo. */
 function accionesFinanzas_() {
   const g = { ambito: 'empresa', permiso: 'gastos.gestionar' };
-  const r = { ambito: 'empresa', permiso: 'retiros.gestionar' };
   const e = { escribe: true };
   return {
     'caja.movimientos': { ambito: 'empresa', permiso: 'caja.ver', fn: listarCaja_ },
@@ -1032,9 +1184,6 @@ function accionesFinanzas_() {
     'gastos.listar': Object.assign({}, g, { fn: (c, d) => listarEgresos_(c, d, 'Gastos') }),
     'gastos.registrar': Object.assign({}, g, e, { fn: registrarGasto_ }),
     'gastos.anular': Object.assign({}, g, e, { fn: (c, d) => anularEgreso_(c, d, 'Gastos', 'GASTO') }),
-    'retiros.listar': Object.assign({}, r, { fn: listarRetiros_ }),
-    'retiros.registrar': Object.assign({}, r, e, { fn: registrarRetiro_ }),
-    'retiros.anular': Object.assign({}, r, e, { fn: (c, d) => anularEgreso_(c, d, 'Retiros', 'RETIRO') }),
     'inicio.resumen': { ambito: 'empresa', fn: resumen_ }
   };
 }
@@ -1094,9 +1243,9 @@ function saldosCaja_(ctx) {
   return saldos;
 }
 
-/** Saldo inicial (una vez por medio), aporte de los socios o pase entre medios (depósito, acreditación de tarjeta). */
+/** Saldo inicial (una vez por medio) o pase entre medios (depósito, acreditación de tarjeta). */
 function moverCaja_(ctx, datos) {
-  const tipo = uno_(datos.tipo, ['SALDO_INICIAL', 'APORTE', 'PASE'], 'Tipo');
+  const tipo = uno_(datos.tipo, ['SALDO_INICIAL', 'PASE'], 'Tipo');
   const medio = elegir_(ctx, 'mediosPago', datos.medioId, 'Medio');
   const importe = importe_(datos.importe, 'Importe');
   const detalle = texto_(datos.detalle, 'Detalle');
@@ -1107,6 +1256,7 @@ function moverCaja_(ctx, datos) {
   if (tipo === 'PASE') {
     const destino = elegir_(ctx, 'mediosPago', datos.destinoId, 'Destino');
     if (destino.id === medio.id) fallo_('Elegí dos medios distintos.');
+    controlarSaldo_(ctx, datos, [{ medioId: medio.id, importe }]);
     moverDinero_(ctx, medio.id, 'PASE', -importe, 'CAJA', id, 'A ' + destino.nombre + (detalle ? ': ' + detalle : ''));
     moverDinero_(ctx, destino.id, 'PASE', importe, 'CAJA', id, 'Desde ' + medio.nombre + (detalle ? ': ' + detalle : ''));
   } else {
@@ -1153,6 +1303,28 @@ function listarArqueos_(ctx, datos) {
   return r;
 }
 
+/**
+ * Egresos sin saldo: no se bloquean, pero exigen permiso y confirmación explícita, y quedan en la auditoría.
+ * egresos: [{ medioId, importe }]
+ */
+function controlarSaldo_(ctx, datos, egresos) {
+  const saldos = saldosCaja_(ctx);
+  const nombres = nombresLista_(ctx, 'mediosPago');
+  const porMedio = {};
+  egresos.forEach((e) => { porMedio[e.medioId] = (porMedio[e.medioId] || 0) + cent_(e.importe); });
+  const cortos = Object.keys(porMedio).filter((m) => porMedio[m] > (saldos[m] || 0));
+  if (!cortos.length) return;
+  if (!ctx.puede('caja.sobregirar')) {
+    throw new ErrorApp('SALDO_INSUFICIENTE', 'No hay saldo suficiente en ' + cortos.map((m) => nombres[m]).join(' ni en ') + '. Pedile a un dueño que lo registre.');
+  }
+  pedirConfirmacion_(datos, [{
+    tipo: 'SALDO_INSUFICIENTE', mensaje: cortos.map((m) => 'Saldo insuficiente en ' + nombres[m] + ': disponible ' + moneda_(pesos_(saldos[m] || 0)) +
+      ', egreso ' + moneda_(pesos_(porMedio[m])) + '. Quedará en ' + moneda_(pesos_((saldos[m] || 0) - porMedio[m])) + '.').join('\n')
+  }]);
+  cortos.forEach((m) => ctx.tx.auditar('EGRESO_SIN_SALDO', 'Caja', m, { disponible: pesos_(saldos[m] || 0) },
+    { egreso: pesos_(porMedio[m]), saldo: pesos_((saldos[m] || 0) - porMedio[m]), operacion: ctx.tx.meta.accion }));
+}
+
 function fechaOperacion_(ctx, v) {
   const f = v ? fechaValida_(v, 'Fecha') : ctx.hoy;
   if (f > ctx.hoy) fallo_('La fecha no puede ser futura.');
@@ -1166,23 +1338,11 @@ function registrarGasto_(ctx, datos) {
     concepto: texto_(datos.concepto, 'Concepto', { obligatorio: true }), importe: importe_(datos.importe, 'Importe'),
     medioId: elegir_(ctx, 'mediosPago', datos.medioId, 'Medio de pago').id, observaciones: texto_(datos.observaciones, 'Observaciones', { max: 500 })
   };
+  controlarSaldo_(ctx, datos, [g]);
   ctx.tx.insertar('Gastos', Object.assign({ gastoId, fechaHora: ctx.ahora, usuarioId: ctx.usuario.usuarioId, estado: 'CONFIRMADO', opId: ctx.tx.meta.opId }, g));
   moverDinero_(ctx, g.medioId, 'GASTO', -g.importe, 'GASTO', gastoId, g.concepto, g.fecha);
   ctx.tx.auditar('GASTO_REGISTRADO', 'Gasto', gastoId, null, g);
   return { gastoId };
-}
-
-function registrarRetiro_(ctx, datos) {
-  const retiroId = nuevoId_('ret');
-  const socio = elegir_(ctx, 'socios', datos.socioId, 'Socio');
-  const r = {
-    fecha: fechaOperacion_(ctx, datos.fecha), socioId: socio.id, importe: importe_(datos.importe, 'Importe'),
-    medioId: elegir_(ctx, 'mediosPago', datos.medioId, 'Medio de pago').id, nota: texto_(datos.nota, 'Nota')
-  };
-  ctx.tx.insertar('Retiros', Object.assign({ retiroId, fechaHora: ctx.ahora, usuarioId: ctx.usuario.usuarioId, estado: 'CONFIRMADO', opId: ctx.tx.meta.opId }, r));
-  moverDinero_(ctx, r.medioId, 'RETIRO', -r.importe, 'RETIRO', retiroId, socio.nombre, r.fecha);
-  ctx.tx.auditar('RETIRO_REGISTRADO', 'Retiro', retiroId, null, r);
-  return { retiroId };
 }
 
 function anularEgreso_(ctx, datos, tabla, refTipo) {
@@ -1207,26 +1367,6 @@ function listarEgresos_(ctx, datos, tabla) {
 
 function sumarVigentes_(filas) {
   return pesos_(filas.filter((f) => f.estado === 'CONFIRMADO').reduce((a, f) => a + cent_(f.importe), 0));
-}
-
-/** Acumulado, período filtrado y serie mensual por socio, con la diferencia entre el que más y el que menos retiró. */
-function listarRetiros_(ctx, datos) {
-  const r = listarEgresos_(ctx, datos, 'Retiros');
-  const todos = ctx.db.filas('Retiros');
-  const periodo = filtrarFechas_(todos, datos);
-  const meses = [];
-  for (let i = 0, f = ctx.hoy.slice(0, 7); i < 6; i++) { meses.unshift(f); f = sumarDias_(f + '-01', -1).slice(0, 7); }
-  r.socios = ctx.config.socios.filter((s) => s.activo || todos.some((x) => x.socioId === s.id)).map((s) => {
-    const suyos = (l) => l.filter((x) => x.socioId === s.id);
-    return {
-      socio: s.nombre, acumulado: sumarVigentes_(suyos(todos)), periodo: sumarVigentes_(suyos(periodo)),
-      meses: meses.map((m) => sumarVigentes_(suyos(todos).filter((x) => x.fecha.slice(0, 7) === m)))
-    };
-  });
-  const brecha = (k) => { const v = r.socios.map((s) => cent_(s[k])); return v.length > 1 ? pesos_(Math.max.apply(null, v) - Math.min.apply(null, v)) : 0; };
-  r.diferencia = { acumulado: brecha('acumulado'), periodo: brecha('periodo') };
-  r.meses = meses;
-  return r;
 }
 
 /* ---- Inicio ---- */
@@ -1269,7 +1409,7 @@ function resumen_(ctx) {
     const alertas = activos.map((p) => {
       const s = ctx.db.porId('Stock', p.productoId);
       const stock = s ? s.cantidad : 0;
-      return { nombre: p.nombre, stock, situacion: situacionStock_(p, stock) };
+      return { nombre: p.nombre, stock, situacion: situacionStock_(p, stock, s ? ctx.config.inventario.umbralGeneral : null) };
     });
     const conPrecio = {};
     ctx.db.filas('Presentaciones').forEach((x) => { if (x.precio !== null && x.estado === 'ACTIVO') conPrecio[x.productoId] = true; });
@@ -1297,6 +1437,299 @@ function resumen_(ctx) {
   return r;
 }
 
+// ===== Ingresos.js =====
+/**
+ * Ingresos de mercadería y proveedores. Reglas:
+ *  1. El stock sube solo por lo efectivamente recibido, en unidad base. La recepción puede ser parcial y completarse después.
+ *  2. Total = productos − descuento + gastos adicionales (flete, combustible). El pago sale de los medios elegidos; el resto queda como deuda.
+ *  3. Descuento y adicionales se reparten entre las líneas por valor o por cantidad (Configuración), con suma exacta al centavo.
+ *  4. Costo final por unidad base = (importe − descuento + adicional) ÷ cantidad en unidad base. Sin costo cargado, queda sin calcular.
+ *  5. Al recibir, el costo del producto pasa a ser el último o el promedio ponderado (Configuración). No es un gasto operativo.
+ */
+function accionesIngresos_() {
+  const e = { ambito: 'empresa', escribe: true };
+  return {
+    'ingresos.listar': { ambito: 'empresa', permiso: 'ingresos.ver', fn: listarIngresos_ },
+    'ingresos.detalle': { ambito: 'empresa', permiso: 'ingresos.ver', fn: detalleIngreso_ },
+    'ingresos.confirmar': Object.assign({ permiso: 'ingresos.crear', fn: confirmarIngreso_ }, e),
+    'ingresos.recibir': Object.assign({ permiso: 'ingresos.crear', fn: recibirPendiente_ }, e),
+    'ingresos.anular': Object.assign({ permiso: 'ingresos.anular', fn: anularIngreso_ }, e),
+    'proveedores.listar': { ambito: 'empresa', permiso: 'ingresos.ver', fn: listarProveedores_ },
+    'proveedores.guardar': Object.assign({ permiso: 'ingresos.crear', fn: guardarProveedor_ }, e),
+    'proveedores.cuenta': { ambito: 'empresa', permiso: 'ingresos.ver', fn: cuentaProveedor_ },
+    'proveedores.pagar': Object.assign({ permiso: 'proveedores.pagar', fn: pagarProveedor_ }, e),
+    'proveedores.anularPago': Object.assign({ permiso: 'ingresos.anular', fn: anularPagoProveedor_ }, e)
+  };
+}
+
+/* ---- Proveedores ---- */
+
+/** Deuda con cada proveedor, en centavos, reconstruida desde sus movimientos. */
+function deudasProveedores_(ctx) {
+  const r = {};
+  ctx.db.filas('MovProveedores').forEach((m) => { r[m.proveedorId] = (r[m.proveedorId] || 0) + cent_(m.importe); });
+  return r;
+}
+
+function listarProveedores_(ctx) {
+  const deudas = deudasProveedores_(ctx);
+  return ctx.db.filas('Proveedores').map((p) => Object.assign({}, p, { saldo: pesos_(deudas[p.proveedorId] || 0) }));
+}
+
+function guardarProveedor_(ctx, datos) {
+  const previo = datos.proveedorId ? ctx.db.porId('Proveedores', datos.proveedorId) : null;
+  if (datos.proveedorId && !previo) throw new ErrorApp('NO_ENCONTRADO', 'El proveedor no existe.');
+  const p = {
+    nombre: texto_(datos.nombre, 'Nombre', { obligatorio: true, max: 120 }), cuit: texto_(datos.cuit, 'CUIT', { max: 20 }),
+    telefono: texto_(datos.telefono, 'Teléfono', { max: 40 }), email: datos.email ? email_(datos.email) : null, direccion: texto_(datos.direccion, 'Dirección'),
+    observaciones: texto_(datos.observaciones, 'Observaciones', { max: 500 }), estado: uno_(datos.estado || 'ACTIVO', ['ACTIVO', 'INACTIVO'], 'Estado')
+  };
+  if (ctx.db.filas('Proveedores').some((x) => x !== previo && normalizar_(x.nombre) === normalizar_(p.nombre))) throw new ErrorApp('DUPLICADO', 'Ya existe un proveedor con ese nombre.');
+  if (previo) {
+    if (datos.version !== previo.version) throw new ErrorApp('CONFLICTO', 'Otra persona modificó este proveedor. Volvé a abrirlo antes de guardar.');
+    const dif = diferencias_(previo, p) || fallo_('No hay cambios para guardar.');
+    ctx.tx.actualizar('Proveedores', previo.proveedorId, Object.assign({ version: previo.version + 1, modificadoEn: ctx.ahora }, p));
+    ctx.tx.auditar('PROVEEDOR_MODIFICADO', 'Proveedor', previo.proveedorId, dif.antes, dif.despues);
+    return { proveedorId: previo.proveedorId };
+  }
+  const proveedorId = nuevoId_('prv');
+  ctx.tx.insertar('Proveedores', Object.assign({ proveedorId, version: 1, creadoEn: ctx.ahora, modificadoEn: ctx.ahora }, p));
+  ctx.tx.auditar('PROVEEDOR_CREADO', 'Proveedor', proveedorId, null, p);
+  return { proveedorId };
+}
+
+/** importe con signo: positivo aumenta lo que se le debe. */
+function moverProveedor_(ctx, proveedorId, tipo, importe, refTipo, refId, detalle, fecha) {
+  ctx.tx.insertar('MovProveedores', {
+    movProveedorId: nuevoId_('mpr'), fecha: fecha || ctx.hoy, fechaHora: ctx.ahora, proveedorId, tipo, importe, refTipo, refId, detalle: detalle || null,
+    usuarioId: ctx.usuario.usuarioId, opId: ctx.tx.meta.opId
+  });
+}
+
+function cuentaProveedor_(ctx, datos) {
+  const p = ctx.db.porId('Proveedores', datos.proveedorId);
+  if (!p) throw new ErrorApp('NO_ENCONTRADO', 'El proveedor no existe.');
+  const movs = ctx.db.filas('MovProveedores').filter((m) => m.proveedorId === p.proveedorId);
+  const anulados = {};
+  movs.forEach((m) => { if (m.tipo === 'ANULACION_PAGO') anulados[m.refId] = true; });
+  let saldo = 0;
+  const filas = movs.map((m) => { saldo += cent_(m.importe); return Object.assign({}, m, { saldoPosterior: pesos_(saldo), anulado: !!anulados[m.refId] }); });
+  const r = paginar_(filas.reverse(), datos);
+  r.proveedor = Object.assign({}, p, { saldo: pesos_(saldo) });
+  return r;
+}
+
+function pagarProveedor_(ctx, datos) {
+  const p = ctx.db.porId('Proveedores', datos.proveedorId);
+  if (!p) throw new ErrorApp('NO_ENCONTRADO', 'El proveedor no existe.');
+  const pagos = validarPagos_(ctx, datos.pagos);
+  const total = pesos_(pagos.reduce((a, x) => a + cent_(x.importe), 0));
+  if (!total) fallo_('Ingresá el importe pagado.');
+  const deuda = deudasProveedores_(ctx)[p.proveedorId] || 0;
+  if (cent_(total) > deuda) pedirConfirmacion_(datos, [{ tipo: 'PAGO_MAYOR', mensaje: 'El pago supera la deuda con ' + p.nombre + ' (' + moneda_(pesos_(deuda)) + '): quedará saldo a tu favor.' }]);
+  controlarSaldo_(ctx, datos, pagos);
+  const id = nuevoId_('ppr');
+  pagarConMedios_(ctx, pagos, 'PAGO_PROVEEDOR', id, 'PAGO_PROVEEDOR', p.nombre);
+  moverProveedor_(ctx, p.proveedorId, 'PAGO', -total, 'PAGO_PROVEEDOR', id, texto_(datos.observaciones, 'Observaciones'));
+  ctx.tx.auditar('PROVEEDOR_PAGADO', 'Proveedor', p.proveedorId, { deuda: pesos_(deuda) }, { total, pagos, pagoId: id });
+  return { pagoId: id, saldo: pesos_(deuda - cent_(total)) };
+}
+
+function anularPagoProveedor_(ctx, datos) {
+  const motivo = texto_(datos.motivo, 'Motivo', { obligatorio: true });
+  const movs = ctx.db.filas('MovProveedores').filter((m) => m.refTipo === 'PAGO_PROVEEDOR' && m.refId === datos.id);
+  if (!movs.length) throw new ErrorApp('NO_ENCONTRADO', 'El pago no existe.');
+  if (movs.length > 1) throw new ErrorApp('YA_ANULADO', 'El pago ya estaba anulado.');
+  revertirDinero_(ctx, 'PAGO_PROVEEDOR', datos.id);
+  moverProveedor_(ctx, movs[0].proveedorId, 'ANULACION_PAGO', -movs[0].importe, 'PAGO_PROVEEDOR', datos.id, motivo);
+  ctx.tx.auditar('PAGO_PROVEEDOR_ANULADO', 'Proveedor', movs[0].proveedorId, { importe: -movs[0].importe }, null, motivo);
+  return {};
+}
+
+function pagarConMedios_(ctx, pagos, refTipo, refId, tipoMov, detalle, fecha) {
+  pagos.forEach((p) => {
+    ctx.tx.insertar('Pagos', { pagoId: nuevoId_('pag'), refTipo, refId, medioId: p.medioId, importe: p.importe, fecha: fecha || ctx.hoy, fechaHora: ctx.ahora });
+    moverDinero_(ctx, p.medioId, tipoMov, -p.importe, refTipo, refId, detalle, fecha);
+  });
+}
+
+/* ---- Ingresos ---- */
+
+function confirmarIngreso_(ctx, datos) {
+  const proveedor = datos.proveedorId ? ctx.db.porId('Proveedores', datos.proveedorId) : null;
+  if (datos.proveedorId && (!proveedor || proveedor.estado !== 'ACTIVO')) fallo_('El proveedor no existe o está inactivo.');
+  const fecha = fechaOperacion_(ctx, datos.fecha);
+  const lineas = lista_(datos.items, 'Productos', 100).map((it) => {
+    const p = ctx.db.porId('Productos', objeto_(it, 'Línea').productoId);
+    if (!p || p.estado !== 'ACTIVO') fallo_('Hay un producto inexistente o inactivo.');
+    const pres = presentacionDe_(ctx, p, it.presentacionId, it.pesoUnidad);
+    const cantidad = numero_(it.cantidad, 'Cantidad de ' + p.nombre, { obligatorio: true, mayorQue: 0, decimales: 3, max: 1e6 });
+    const recibida = it.recibida === undefined || it.recibida === null ? cantidad : numero_(it.recibida, 'Cantidad recibida de ' + p.nombre, { min: 0, decimales: 3 });
+    if (recibida > cantidad) fallo_('De ' + p.nombre + ' se recibe más de lo comprado.');
+    const costo = numero_(it.costoUnitario, 'Costo de ' + p.nombre, { min: 0, decimales: 4 });
+    const cantidadBase = redondear_(cantidad * pres.factor, 3);
+    if (!cantidadBase) fallo_('La cantidad de ' + p.nombre + ' es demasiado chica.');
+    return {
+      producto: p, pres, cantidad, cantidadBase, recibidaBase: recibida === cantidad ? cantidadBase : redondear_(recibida * pres.factor, 3), costo,
+      importe: costo === null ? 0 : Math.round(redondear_(cent_(1) * costo * cantidad, 4)), lote: it.lote, vencimiento: it.vencimiento
+    };
+  });
+  if (!lineas.length) fallo_('Agregá al menos un producto.');
+  const adicionales = lista_(datos.adicionales || [], 'Gastos adicionales', 10).map((a) => ({
+    concepto: texto_(objeto_(a, 'Gasto adicional').concepto, 'Concepto del gasto adicional', { obligatorio: true, max: 60 }), importe: importe_(a.importe, 'Gasto adicional')
+  }));
+  const subtotal = lineas.reduce((a, l) => a + l.importe, 0);
+  const descuento = cent_(numero_(datos.descuento, 'Descuento', { min: 0 }) || 0);
+  if (descuento > subtotal) fallo_('El descuento supera el valor de los productos.');
+  const extra = adicionales.reduce((a, x) => a + cent_(x.importe), 0);
+  const total = subtotal - descuento + extra;
+  const distribucion = ctx.config.compras.distribucion;
+  // Si ningún producto tiene costo, el valor no sirve como criterio y se reparte por cantidad.
+  const bases = distribucion === 'VALOR' && subtotal ? lineas.map((l) => l.importe) : lineas.map((l) => l.cantidadBase);
+  const adic = repartir_(extra, bases);
+  const desc = repartir_(descuento, lineas.map((l) => l.importe));
+
+  const pagos = validarPagos_(ctx, datos.pagos || []);
+  const pagado = pagos.reduce((a, p) => a + cent_(p.importe), 0);
+  if (pagado > total) fallo_('Los pagos superan el total del ingreso.');
+  const pendiente = total - pagado;
+  if (pendiente && !proveedor) fallo_('Para dejar deuda pendiente seleccioná un proveedor registrado.');
+  controlarSaldo_(ctx, datos, pagos);
+
+  const ingresoId = nuevoId_('ing');
+  const numero = siguienteNumero_(ctx, 'ingreso');
+  const nombre = proveedor ? proveedor.nombre : texto_(datos.proveedorNombre, 'Proveedor', { max: 120 }) || 'Proveedor ocasional';
+  const completa = lineas.every((l) => l.recibidaBase === l.cantidadBase);
+  ctx.tx.insertar('Ingresos', {
+    ingresoId, numero, fecha, fechaHora: ctx.ahora, usuarioId: ctx.usuario.usuarioId, usuarioNombre: ctx.membresia.nombre,
+    proveedorId: proveedor ? proveedor.proveedorId : null, proveedorNombre: nombre, comprobante: texto_(datos.comprobante, 'Remito o factura', { max: 60 }),
+    subtotal: pesos_(subtotal), descuento: pesos_(descuento), adicionales: pesos_(extra), adicionalesDetalle: adicionales.length ? JSON.stringify(adicionales) : null,
+    distribucion, total: pesos_(total), pagado: pesos_(pagado), pendiente: pesos_(pendiente),
+    recepcion: completa ? 'COMPLETA' : lineas.some((l) => l.recibidaBase) ? 'PARCIAL' : 'PENDIENTE',
+    observaciones: texto_(datos.observaciones, 'Observaciones', { max: 500 }), estado: 'CONFIRMADO', opId: ctx.tx.meta.opId
+  });
+  lineas.forEach((l, i) => {
+    const d = ctx.tx.insertar('IngresosDetalle', {
+      detalleId: nuevoId_('ide'), ingresoId, linea: i + 1, productoId: l.producto.productoId, productoNombre: l.producto.nombre,
+      presentacionId: l.pres.presentacionId, presentacionNombre: l.pres.nombre, factor: l.pres.factor, cantidad: l.cantidad, cantidadBase: l.cantidadBase,
+      recibidaBase: 0, canceladaBase: 0, costoUnitario: l.costo, importe: pesos_(l.importe), descuento: pesos_(desc[i]), adicional: pesos_(adic[i]),
+      costoFinalBase: l.costo === null ? null : redondear_(pesos_(l.importe - desc[i] + adic[i]) / l.cantidadBase, 4)
+    });
+    if (l.recibidaBase) recibirLinea_(ctx, d, l.recibidaBase, l.lote, l.vencimiento);
+  });
+  pagarConMedios_(ctx, pagos, 'INGRESO', ingresoId, 'PAGO_INGRESO', 'Ingreso ' + numero + ' · ' + nombre, fecha);
+  if (pendiente) moverProveedor_(ctx, proveedor.proveedorId, 'CARGO', pesos_(pendiente), 'INGRESO', ingresoId, 'Ingreso ' + numero, fecha);
+  ctx.tx.auditar('INGRESO_CONFIRMADO', 'Ingreso', ingresoId, null, { numero, proveedor: nombre, total: pesos_(total), pagado: pesos_(pagado), pendiente: pesos_(pendiente), recepcionCompleta: completa });
+  return { ingresoId, numero, total: pesos_(total), pagado: pesos_(pagado), pendiente: pesos_(pendiente), recepcionCompleta: completa };
+}
+
+/** Suma stock, crea el lote si corresponde y actualiza el costo del producto. d puede ser una fila recién insertada. */
+function recibirLinea_(ctx, d, cantidadBase, lote, vencimiento) {
+  const p = ctx.db.porId('Productos', d.productoId);
+  const vence = vencimiento ? fechaValida_(vencimiento, 'Vencimiento de ' + p.nombre) : null;
+  const codigo = texto_(lote, 'Lote', { max: 40 });
+  if (p.controlaVencimiento && !vence) fallo_('Indicá el vencimiento de ' + p.nombre + '.');
+  const loteId = p.controlaVencimiento ? crearLote_(ctx, p, cantidadBase, codigo, vence, d.ingresoId) : null;
+  actualizarCosto_(ctx, p, cantidadBase, d.costoFinalBase);
+  moverStock_(ctx, {
+    producto: p, tipo: 'INGRESO', cantidad: redondear_(cantidadBase / d.factor, 3), unidad: d.presentacionNombre, factor: d.factor, cantidadBase,
+    refTipo: 'INGRESO', refId: d.ingresoId, costoUnitario: d.costoFinalBase
+  });
+  ctx.tx.insertar('Recepciones', {
+    recepcionId: nuevoId_('rec'), ingresoId: d.ingresoId, detalleId: d.detalleId, productoId: p.productoId, cantidadBase, loteId, fecha: ctx.hoy, fechaHora: ctx.ahora,
+    usuarioId: ctx.usuario.usuarioId, opId: ctx.tx.meta.opId
+  });
+  d.recibidaBase = redondear_(d.recibidaBase + cantidadBase, 3);
+  if (d._fila) ctx.tx.actualizar('IngresosDetalle', d.detalleId, { recibidaBase: d.recibidaBase });
+}
+
+function actualizarCosto_(ctx, p, cantidad, costo) {
+  const metodo = ctx.config.compras.actualizarCosto;
+  if (costo === null || metodo === 'NO') return;
+  let nuevo = costo;
+  const stock = Math.max(0, (ctx.db.porId('Stock', p.productoId) || { cantidad: 0 }).cantidad);
+  if (metodo === 'PROMEDIO' && p.costo !== null && stock) nuevo = redondear_((stock * p.costo + cantidad * costo) / (stock + cantidad), 4);
+  if (nuevo === p.costo) return;
+  const antes = p.costo;
+  ctx.tx.actualizar('Productos', p.productoId, { costo: nuevo, version: p.version + 1, modificadoEn: ctx.ahora });
+  ctx.tx.auditar('COSTO_ACTUALIZADO', 'Producto', p.productoId, { costo: antes }, { costo: nuevo, metodo }, 'Ingreso de mercadería');
+}
+
+/** items: [{ detalleId, cantidadBase, lote, vencimiento }]. cancelarResto cierra lo que no va a llegar. */
+function recibirPendiente_(ctx, datos) {
+  const ing = ctx.db.porId('Ingresos', datos.ingresoId);
+  if (!ing || ing.estado !== 'CONFIRMADO') throw new ErrorApp('NO_ENCONTRADO', 'El ingreso no existe o está anulado.');
+  const suyas = ctx.db.filas('IngresosDetalle').filter((d) => d.ingresoId === ing.ingresoId);
+  const falta = (d) => redondear_(d.cantidadBase - d.recibidaBase - (d.canceladaBase || 0), 3);
+  const recibidos = lista_(datos.items || [], 'Productos', 100).map((it) => {
+    const d = suyas.find((x) => x.detalleId === objeto_(it, 'Línea').detalleId) || fallo_('La línea no pertenece al ingreso.');
+    const cantidad = numero_(it.cantidadBase, 'Cantidad recibida de ' + d.productoNombre, { obligatorio: true, mayorQue: 0, decimales: 3 });
+    if (cantidad > falta(d)) fallo_('De ' + d.productoNombre + ' faltan recibir ' + falta(d) + '.');
+    recibirLinea_(ctx, d, cantidad, it.lote, it.vencimiento);
+    return [d.productoId, cantidad];
+  });
+  const cancelados = [];
+  if (datos.cancelarResto === true) {
+    suyas.filter((d) => falta(d) > 0).forEach((d) => {
+      cancelados.push([d.productoId, falta(d)]);
+      ctx.tx.actualizar('IngresosDetalle', d.detalleId, { canceladaBase: redondear_((d.canceladaBase || 0) + falta(d), 3) });
+    });
+  }
+  if (!recibidos.length && !cancelados.length) fallo_('Indicá qué se recibió.');
+  const recepcion = suyas.some((d) => falta(d) > 0) ? 'PARCIAL' : suyas.some((d) => d.canceladaBase) ? 'CERRADA' : 'COMPLETA';
+  const antes = ing.recepcion;
+  ctx.tx.actualizar('Ingresos', ing.ingresoId, { recepcion });
+  ctx.tx.auditar('INGRESO_RECIBIDO', 'Ingreso', ing.ingresoId, { recepcion: antes }, { recepcion, 'recibido: producto, cantidad': recibidos, 'cancelado: producto, cantidad': cancelados });
+  return { recepcion };
+}
+
+function anularIngreso_(ctx, datos) {
+  const ing = ctx.db.porId('Ingresos', datos.id);
+  const { motivo } = marcarAnulado_(ctx, 'Ingresos', datos, 'INGRESO_ANULADO', 'Ingreso');
+  ctx.db.filas('IngresosDetalle').filter((d) => d.ingresoId === ing.ingresoId && d.recibidaBase).forEach((d) => {
+    moverStock_(ctx, {
+      producto: ctx.db.porId('Productos', d.productoId), tipo: 'ANULACION_INGRESO', cantidad: -redondear_(d.recibidaBase / d.factor, 3), unidad: d.presentacionNombre,
+      factor: d.factor, cantidadBase: -d.recibidaBase, refTipo: 'INGRESO', refId: ing.ingresoId, motivo, costoUnitario: d.costoFinalBase, sinLotes: true
+    });
+  });
+  revertirLotes_(ctx, 'INGRESO', ing.ingresoId);
+  revertirDinero_(ctx, 'INGRESO', ing.ingresoId);
+  if (ing.pendiente) moverProveedor_(ctx, ing.proveedorId, 'ANULACION_CARGO', -ing.pendiente, 'INGRESO', ing.ingresoId, 'Ingreso ' + ing.numero);
+  return { ingresoId: ing.ingresoId };
+}
+
+function listarIngresos_(ctx, datos) {
+  const q = normalizar_(datos.q);
+  const filas = filtrarFechas_(ctx.db.filas('Ingresos'), datos).filter((i) => (!datos.estado || i.estado === datos.estado) &&
+    (!datos.recepcion || (i.estado === 'CONFIRMADO' && (datos.recepcion === 'PENDIENTE' ? i.recepcion === 'PENDIENTE' || i.recepcion === 'PARCIAL' : i.recepcion === datos.recepcion))) &&
+    (!q || normalizar_([i.numero, i.proveedorNombre, i.comprobante].join(' ')).indexOf(q) >= 0)).reverse();
+  const r = paginar_(filas, datos);
+  const vigentes = filas.filter((i) => i.estado === 'CONFIRMADO');
+  r.totales = { ingresos: vigentes.length, total: pesos_(vigentes.reduce((a, i) => a + cent_(i.total), 0)), pendiente: pesos_(vigentes.reduce((a, i) => a + cent_(i.pendiente), 0)) };
+  return r;
+}
+
+function detalleIngreso_(ctx, datos) {
+  const i = ctx.db.porId('Ingresos', datos.ingresoId);
+  if (!i) throw new ErrorApp('NO_ENCONTRADO', 'El ingreso no existe.');
+  const medios = nombresLista_(ctx, 'mediosPago');
+  const usuarios = mapaUsuarios_(ctx);
+  const nombres = {};
+  const lineas = ctx.db.filas('IngresosDetalle').filter((d) => d.ingresoId === i.ingresoId).map((d) => {
+    const p = ctx.db.porId('Productos', d.productoId);
+    nombres[d.detalleId] = d.productoNombre;
+    return Object.assign({}, d, { faltaBase: redondear_(d.cantidadBase - d.recibidaBase - (d.canceladaBase || 0), 3), controlaVencimiento: !!p.controlaVencimiento, unidadBase: p.unidadBase });
+  });
+  return {
+    ingreso: Object.assign({}, i, { adicionalesDetalle: JSON.parse(i.adicionalesDetalle || '[]'), anuladaPorNombre: usuarios[i.anuladaPor] || null }), lineas,
+    pagos: ctx.db.filas('Pagos').filter((p) => p.refId === i.ingresoId).map((p) => ({ medio: medios[p.medioId], importe: p.importe })),
+    recepciones: ctx.db.filas('Recepciones').filter((r) => r.ingresoId === i.ingresoId).map((r) => {
+      const l = r.loteId ? ctx.db.porId('Lotes', r.loteId) : null;
+      return { producto: nombres[r.detalleId], cantidadBase: r.cantidadBase, fecha: r.fecha, usuario: usuarios[r.usuarioId] || '', lote: l && l.codigo, vencimiento: l && l.vencimiento };
+    })
+  };
+}
+
 // ===== Instalacion.js =====
 /**
  * Funciones para ejecutar desde el editor de Apps Script. Son globales sin "_" para que el editor las muestre,
@@ -1308,16 +1741,29 @@ function exigirDueno_() {
   return activo.toLowerCase();
 }
 
-/** Paso 1. Crea la planilla central y registra al dueño. Se puede repetir sin duplicar nada. */
+/** Crea la planilla central y registra al dueño; en una instalación existente, actualiza la estructura. Se puede repetir sin duplicar nada. */
 function instalar() {
   const email = exigirDueno_();
+  const central = instalarCentral_(email);
+  // Al actualizar de versión, completa también la estructura de cada empresa. No toca los datos cargados.
+  const ctx = { ahora: new Date().toISOString(), usuario: dbCentral_().filas('Usuarios').find((u) => u.email === email) };
+  const empresas = dbCentral_().filas('Empresas').map((e) => {
+    const r = completarEmpresa_(ctx, e.empresaId);
+    return e.nombre + ': ' + (r.cambios.join('; ') || 'sin cambios') + (r.problemas.length ? '. PROBLEMAS: ' + r.problemas.join('; ') : '');
+  });
+  const resumen = [central].concat(empresas).join('\n');
+  console.log(resumen);
+  return resumen;
+}
+
+function instalarCentral_(email) {
   return conBloqueo_(() => {
     const p = props_();
     let ss;
     if (p.getProperty('CENTRAL_ID')) {
       ss = SpreadsheetApp.openById(p.getProperty('CENTRAL_ID'));
     } else {
-      ss = SpreadsheetApp.create('ERP · Registro central');
+      ss = SpreadsheetApp.create('RUNO · Registro central');
       p.setProperty('CENTRAL_ID', ss.getId());
     }
     if (!p.getProperty('CLAVE_FIRMA')) p.setProperty('CLAVE_FIRMA', secreto_());
@@ -1327,19 +1773,19 @@ function instalar() {
     const db = dbCentral_();
     const ahora = new Date().toISOString();
     const existente = db.filas('Usuarios').find((u) => u.email === email);
-    if (!existente || !db.porId('Esquema', 'version')) {
+    const version = db.porId('Esquema', 'version');
+    if (!existente || !version || version.valor !== VERSION_ESQUEMA) {
       const usuario = existente || { usuarioId: nuevoId_('usr'), email, estado: 'ACTIVO', creadoEn: ahora, modificadoEn: ahora };
       const tx = new Tx(db, { opId: Utilities.getUuid(), accion: 'instalar', usuario, huella: '', ahora });
       if (!existente) tx.insertar('Usuarios', usuario);
-      if (!db.porId('Esquema', 'version')) tx.insertar('Esquema', { clave: 'version', valor: VERSION_ESQUEMA, modificadoEn: ahora });
+      if (!version) tx.insertar('Esquema', { clave: 'version', valor: VERSION_ESQUEMA, modificadoEn: ahora });
+      else if (version.valor !== VERSION_ESQUEMA) tx.actualizar('Esquema', 'version', { valor: VERSION_ESQUEMA, modificadoEn: ahora });
       tx.auditar('INSTALACION', 'Plataforma', 'central', null, cambios);
       tx.confirmar({});
     }
     CacheService.getScriptCache().remove('directorio');
-    const resumen = 'Instalación correcta. Cambios: ' + (cambios.join('; ') || 'ninguno') + '. Problemas: ' +
+    return 'RUNO ' + VERSION_APP + '. Registro central, cambios: ' + (cambios.join('; ') || 'ninguno') + '. Problemas: ' +
       (verificarEsquema_(ss, TABLAS_CENTRAL).join('; ') || 'ninguno');
-    console.log(resumen);
-    return resumen;
   });
 }
 
@@ -1347,17 +1793,254 @@ function instalar() {
 function estadoInstalacion() {
   exigirDueno_();
   const p = props_().getProperties();
-  const estado = ['CENTRAL_ID', 'CLAVE_FIRMA', 'PLATAFORMA_EMAIL', 'WEBAPP_URL', 'OAUTH_CLIENT_ID', 'OAUTH_CLIENT_SECRET']
+  const estado = ['CENTRAL_ID', 'CLAVE_FIRMA', 'PLATAFORMA_EMAIL', 'WEBAPP_URL', 'OAUTH_CLIENT_ID', 'OAUTH_CLIENT_SECRET', 'RECURSOS_URL']
     .map((k) => k + ': ' + (p[k] ? 'configurado' : 'FALTA')).join('\n');
   console.log(estado);
   return estado;
 }
 
+// ===== Inventario.js =====
+/** Alertas, lotes y vencimientos. Los movimientos de stock están en Productos.js (moverStock_). */
+function accionesInventario_() {
+  return {
+    'inventario.umbrales': { ambito: 'empresa', permiso: 'productos.editar', escribe: true, fn: guardarUmbrales_ },
+    'inventario.alertas': { ambito: 'empresa', permiso: 'productos.editar', escribe: true, fn: guardarAlertas_ },
+    'inventario.lotes': { ambito: 'empresa', permiso: 'productos.ver', fn: listarLotes_ }
+  };
+}
+
+/** Punto de reposición de varios productos a la vez. */
+function guardarUmbrales_(ctx, datos) {
+  const items = lista_(datos.items, 'Productos', 300);
+  const vistos = {};
+  items.forEach((it) => {
+    const p = ctx.db.porId('Productos', objeto_(it, 'Producto').productoId) || fallo_('Producto inexistente.');
+    if (vistos[p.productoId]) fallo_('Producto repetido: ' + p.nombre + '.');
+    vistos[p.productoId] = true;
+    const nuevo = numero_(it.puntoReposicion, 'Avisar en, de ' + p.nombre, { min: 0, decimales: 3 });
+    if (nuevo === p.puntoReposicion) return;
+    const antes = p.puntoReposicion;
+    ctx.tx.actualizar('Productos', p.productoId, { puntoReposicion: nuevo, version: p.version + 1, modificadoEn: ctx.ahora });
+    ctx.tx.auditar('UMBRAL_MODIFICADO', 'Producto', p.productoId, { puntoReposicion: antes }, { puntoReposicion: nuevo });
+  });
+  if (!ctx.tx.auditorias) fallo_('No hay cambios para guardar.');
+  return { cambiados: ctx.tx.auditorias };
+}
+
+/** Umbral general y días de aviso de vencimiento, sin necesitar permiso para toda la configuración. */
+function guardarAlertas_(ctx, datos) {
+  return guardarConfig_(ctx, { inventario: { umbralGeneral: datos.umbralGeneral, diasVencimiento: datos.diasVencimiento } }).inventario;
+}
+
+function listarLotes_(ctx) {
+  const limite = sumarDias_(ctx.hoy, ctx.config.inventario.diasVencimiento);
+  return ctx.db.filas('Lotes').filter((l) => l.saldo > 0).map((l) => {
+    const p = ctx.db.porId('Productos', l.productoId);
+    return {
+      loteId: l.loteId, productoId: l.productoId, producto: p.nombre, marca: p.marca, codigo: l.codigo, vencimiento: l.vencimiento, saldo: l.saldo,
+      situacion: !l.vencimiento ? 'SIN_FECHA' : l.vencimiento < ctx.hoy ? 'VENCIDO' : l.vencimiento <= limite ? 'POR_VENCER' : 'VIGENTE'
+    };
+  }).sort((a, b) => ((a.vencimiento || '9999') < (b.vencimiento || '9999') ? -1 : 1));
+}
+
+/* ---- Lotes ---- */
+
+function crearLote_(ctx, producto, cantidad, codigo, vencimiento, ingresoId) {
+  const loteId = nuevoId_('lot');
+  ctx.tx.insertar('Lotes', {
+    loteId, productoId: producto.productoId, codigo, vencimiento, cantidadInicial: cantidad, saldo: cantidad, ingresoId, creadoEn: ctx.ahora, modificadoEn: ctx.ahora
+  });
+  anotarLote_(ctx, { loteId, productoId: producto.productoId }, cantidad, 'INGRESO', ingresoId);
+  return loteId;
+}
+
+function anotarLote_(ctx, lote, cantidad, refTipo, refId) {
+  ctx.tx.insertar('MovLotes', {
+    movLoteId: nuevoId_('mlo'), loteId: lote.loteId, productoId: lote.productoId, cantidad, refTipo, refId, fechaHora: ctx.ahora, opId: ctx.tx.meta.opId
+  });
+}
+
+/**
+ * Salida FEFO: primero lo que vence antes. Si los lotes no alcanzan (inventario inicial sin lote, stock negativo),
+ * el resto sale igual sin lote: el control de vencimientos nunca impide vender.
+ */
+function consumirLotes_(ctx, producto, cantidad, refTipo, refId) {
+  let falta = cantidad;
+  ctx.db.filas('Lotes').filter((l) => l.productoId === producto.productoId && l.saldo > 0)
+    .sort((a, b) => ((a.vencimiento || '9999') < (b.vencimiento || '9999') ? -1 : 1)).forEach((l) => {
+      const toma = Math.min(falta, l.saldo);
+      if (!(toma > 0)) return;
+      ctx.tx.actualizar('Lotes', l.loteId, { saldo: redondear_(l.saldo - toma, 3), modificadoEn: ctx.ahora });
+      anotarLote_(ctx, l, -toma, refTipo, refId);
+      falta = redondear_(falta - toma, 3);
+    });
+}
+
+/** Deshace en los lotes lo que hizo una operación. Un lote ya vendido no queda por debajo de cero. */
+function revertirLotes_(ctx, refTipo, refId) {
+  ctx.db.filas('MovLotes').filter((m) => m.refTipo === refTipo && m.refId === refId).forEach((m) => {
+    const l = ctx.db.porId('Lotes', m.loteId);
+    const cambio = Math.max(-m.cantidad, -l.saldo);
+    if (!cambio) return;
+    ctx.tx.actualizar('Lotes', l.loteId, { saldo: redondear_(l.saldo + cambio, 3), modificadoEn: ctx.ahora });
+    anotarLote_(ctx, l, cambio, 'ANULACION_' + refTipo, refId);
+  });
+}
+
+// ===== Kpis.js =====
+/** Indicadores filtrables por período, categoría y canal. Todo sale de operaciones registradas; lo que falta se informa como faltante. */
+function accionesKpis_() {
+  return { 'kpis.resumen': { ambito: 'empresa', permiso: 'kpis.ver', fn: kpis_ } };
+}
+
+function diasEntre_(desde, hasta) { return Math.round((new Date(hasta + 'T00:00:00Z') - new Date(desde + 'T00:00:00Z')) / 86400000); }
+
+/** Tramos del gráfico: por día hasta 31 días, por semana hasta 182, después por mes. Incluye los tramos sin ventas. */
+function tramos_(desde, hasta) {
+  const dias = diasEntre_(desde, hasta) + 1;
+  const paso = dias <= 31 ? 'DIA' : dias <= 182 ? 'SEMANA' : 'MES';
+  const r = [];
+  for (let f = desde; f <= hasta;) {
+    let fin = f;
+    if (paso === 'SEMANA') fin = sumarDias_(f, 6);
+    if (paso === 'MES') fin = sumarDias_(sumarDias_(f.slice(0, 8) + '01', 32).slice(0, 8) + '01', -1);
+    r.push({ desde: f, hasta: fin < hasta ? fin : hasta });
+    f = sumarDias_(fin, 1);
+  }
+  return { paso, tramos: r };
+}
+
+function kpis_(ctx, datos) {
+  const hasta = datos.hasta ? fechaValida_(datos.hasta, 'Hasta') : ctx.hoy;
+  const desde = datos.desde ? fechaValida_(datos.desde, 'Desde') : hasta.slice(0, 8) + '01';
+  if (desde > hasta) fallo_('La fecha Hasta es anterior a Desde.');
+  const dias = diasEntre_(desde, hasta) + 1;
+  if (dias > 731) fallo_('Elegí un período de hasta dos años.');
+  const canal = datos.canalId || null;
+  const categorias = {};
+  ctx.db.filas('Categorias').forEach((c) => { categorias[c.categoriaId] = c; });
+  if (datos.categoriaId && !categorias[datos.categoriaId]) fallo_('Categoría inexistente.');
+  const raiz = (id) => { const c = categorias[id]; return c ? c.padreId || c.categoriaId : null; };
+  const enCategoria = (p) => !datos.categoriaId || (p && (p.categoriaId === datos.categoriaId || raiz(p.categoriaId) === datos.categoriaId));
+  const verCostos = ctx.puede('costos.ver');
+
+  // Período anterior: la misma cantidad de días, inmediatamente antes.
+  const antHasta = sumarDias_(desde, -1);
+  const antDesde = sumarDias_(desde, -dias);
+  const ventas = {};
+  ctx.db.filas('Ventas').forEach((v) => {
+    if (v.estado === 'CONFIRMADA' && v.fecha >= antDesde && v.fecha <= hasta && (!canal || v.canalId === canal)) ventas[v.ventaId] = v;
+  });
+  const { paso, tramos } = tramos_(desde, hasta);
+  const serie = tramos.map((t) => ({ desde: t.desde, hasta: t.hasta, actual: 0, anterior: 0, descuentos: 0, margen: 0 }));
+  const indice = (fecha) => { for (let i = 0; i < tramos.length; i++) if (fecha <= tramos[i].hasta) return i; return -1; };
+
+  const t = { actual: 0, anterior: 0, bruto: 0, descuentos: 0, conCosto: 0, sinCosto: 0, costo: 0 };
+  const conVenta = {}, porProducto = {}, porCategoria = {};
+  ctx.db.filas('VentasDetalle').forEach((d) => {
+    const v = ventas[d.ventaId];
+    if (!v) return;
+    const p = ctx.db.porId('Productos', d.productoId);
+    if (!enCategoria(p)) return;
+    const neto = cent_(d.neto);
+    if (v.fecha < desde) {
+      t.anterior += neto;
+      serie[indice(sumarDias_(v.fecha, dias))].anterior += neto;
+      return;
+    }
+    const s = serie[indice(v.fecha)];
+    const dto = cent_(d.descuentoLinea) + cent_(d.descuentoGlobal);
+    conVenta[d.ventaId] = true;
+    t.actual += neto; s.actual += neto;
+    t.bruto += neto + dto; t.descuentos += dto; s.descuentos += dto;
+    const x = porProducto[d.productoId] = porProducto[d.productoId] || { neto: 0, cantidad: 0, margen: 0, sinCosto: false };
+    x.neto += neto;
+    x.cantidad += d.cantidadBase;
+    if (d.costoUnitario === null) { t.sinCosto += neto; x.sinCosto = true; } else {
+      const costo = Math.round(cent_(1) * d.costoUnitario * d.cantidadBase);
+      t.conCosto += neto; t.costo += costo; x.margen += neto - costo; s.margen += neto - costo;
+    }
+    const c = raiz(p && p.categoriaId) || '';
+    porCategoria[c] = (porCategoria[c] || 0) + neto;
+  });
+
+  const activos = ctx.db.filas('Productos').filter((p) => p.estado === 'ACTIVO' && enCategoria(p));
+  const stockDe = (p) => ctx.db.porId('Stock', p.productoId);
+  const nombre = (p) => p.nombre + (p.marca ? ' · ' + p.marca : '');
+  const vendidos = Object.keys(porProducto).map((id) => {
+    const p = ctx.db.porId('Productos', id);
+    const x = porProducto[id];
+    const st = stockDe(p);
+    const r = { producto: nombre(p), unidad: p.unidadBase, neto: pesos_(x.neto), cantidad: redondear_(x.cantidad, 3), stock: st ? st.cantidad : null };
+    if (verCostos) r.margen = x.sinCosto ? null : pesos_(x.margen);
+    return r;
+  });
+  const conStock = activos.filter((p) => stockDe(p) && stockDe(p).cantidad > 0);
+  const inmovil = (p) => (verCostos && p.costo !== null ? pesos_(cent_(p.costo * stockDe(p).cantidad)) : null);
+
+  const medios = {};
+  if (!datos.categoriaId) {
+    const nombres = nombresLista_(ctx, 'mediosPago');
+    ctx.db.filas('Pagos').forEach((p) => {
+      if (p.refTipo === 'VENTA' && conVenta[p.refId]) medios[nombres[p.medioId]] = (medios[nombres[p.medioId]] || 0) + cent_(p.importe);
+    });
+    const cuenta = Object.keys(conVenta).reduce((a, id) => a + cent_(ventas[id].pendiente), 0);
+    if (cuenta) medios['Cuenta corriente'] = cuenta;
+  }
+  const lista = (o, clave) => Object.keys(o).map((k) => ({ nombre: clave ? clave(k) : k, importe: pesos_(o[k]) })).sort((a, b) => b.importe - a.importe);
+
+  const alertas = activos.map((p) => { const s = stockDe(p); return { producto: nombre(p), stock: s ? s.cantidad : 0, situacion: situacionStock_(p, s ? s.cantidad : 0, s ? ctx.config.inventario.umbralGeneral : null) }; })
+    .filter((a) => a.situacion === 'NEGATIVO' || a.situacion === 'CRITICO').sort((a, b) => a.stock - b.stock);
+
+  const cantidadVentas = Object.keys(conVenta).length;
+  const r = {
+    desde, hasta, anterior: { desde: antDesde, hasta: antHasta }, paso,
+    ventas: { total: pesos_(t.actual), anterior: pesos_(t.anterior), cantidad: cantidadVentas, promedio: cantidadVentas ? pesos_(Math.round(t.actual / cantidadVentas)) : null },
+    serie: serie.map((s) => {
+      const x = { desde: s.desde, hasta: s.hasta, actual: pesos_(s.actual), anterior: pesos_(s.anterior), descuentos: pesos_(s.descuentos) };
+      if (verCostos) x.margen = pesos_(s.margen);
+      return x;
+    }),
+    top: vendidos.slice().sort((a, b) => b.neto - a.neto).slice(0, 10),
+    // Rotación del período: lo vendido sobre lo que queda en stock. Baja = menos de la mitad del stock.
+    bajaRotacion: vendidos.filter((x) => x.stock > 0 && x.cantidad / x.stock < 0.5).sort((a, b) => a.cantidad / a.stock - b.cantidad / b.stock).slice(0, 10),
+    sinMovimiento: conStock.filter((p) => !porProducto[p.productoId]).map((p) => ({ producto: nombre(p), unidad: p.unidadBase, stock: stockDe(p).cantidad, valor: inmovil(p) }))
+      .sort((a, b) => (b.valor || 0) - (a.valor || 0) || b.stock - a.stock),
+    categorias: lista(porCategoria, (k) => (categorias[k] ? categorias[k].nombre : 'Sin categoría')),
+    medios: datos.categoriaId ? null : lista(medios),
+    descuentos: { bruto: pesos_(t.bruto), total: pesos_(t.descuentos) },
+    alertas: { negativos: alertas.filter((a) => a.situacion === 'NEGATIVO').length, criticos: alertas.filter((a) => a.situacion === 'CRITICO').length, lista: alertas.slice(0, 10) }
+  };
+  r.sinMovimientoTotal = r.sinMovimiento.length;
+  r.sinMovimiento = r.sinMovimiento.slice(0, 10);
+  if (verCostos) {
+    r.margen = {
+      estado: !t.conCosto ? 'NO_DISPONIBLE' : t.sinCosto ? 'PARCIAL' : 'COMPLETO', margen: t.conCosto ? pesos_(t.conCosto - t.costo) : null,
+      ventasConCosto: pesos_(t.conCosto), ventasSinCosto: pesos_(t.sinCosto), productosSinCosto: activos.filter((p) => p.costo === null).length
+    };
+  }
+  // Gastos y socios: por mes, los seis meses que terminan en "hasta". No dependen de categoría ni canal.
+  const verGastos = ctx.puede('gastos.gestionar'), verSocios = ctx.puede('retiros.gestionar');
+  if (verGastos || verSocios) {
+    const meses = [];
+    for (let i = 0, f = hasta.slice(0, 7); i < 6; i++) { meses.unshift(f); f = sumarDias_(f + '-01', -1).slice(0, 7); }
+    const suma = (tabla, m) => sumarVigentes_(ctx.db.filas(tabla).filter((x) => x.fecha.slice(0, 7) === m));
+    r.egresos = meses.map((mes) => Object.assign({ mes }, verGastos ? { gastos: suma('Gastos', mes) } : {}, verSocios ? { retiros: suma('Retiros', mes), aportes: suma('Aportes', mes) } : {}));
+  }
+  return r;
+}
+
 // ===== Permisos.js =====
-/** Catálogo de permisos y valores por rol. El servidor es el único que decide. */
+/**
+ * Tres roles. El servidor es el único que decide; la interfaz solo oculta.
+ *  - SUPER_ADMIN: no es una membresía. Es la cuenta de la propiedad PLATAFORMA_EMAIL. Todo, en todas las empresas, más la plataforma.
+ *  - DUENO: gestión completa de su empresa. Sin auditoría, sin lista de empresas, sin alta de empresas (acciones de ámbito 'plataforma').
+ *  - OPERADOR: tareas diarias. El dueño puede sumarle o quitarle permisos, salvo los SOLO_DUENO.
+ */
 const PERMISOS = {
   'productos.ver': 'Ver productos, precios y stock',
   'productos.editar': 'Crear y editar productos y categorías',
+  'codigos.vincular': 'Vincular e imprimir códigos de barras',
   'precios.editar': 'Cambiar precios de venta',
   'promociones.editar': 'Crear y editar promociones y combos',
   'costos.ver': 'Ver costos y márgenes',
@@ -1372,27 +2055,38 @@ const PERMISOS = {
   'ventas.anular': 'Anular ventas',
   'cobros.crear': 'Registrar cobros',
   'cobros.anular': 'Anular cobros',
+  'ingresos.ver': 'Ver ingresos de mercadería, proveedores y sus costos',
+  'ingresos.crear': 'Registrar ingresos, recepciones y proveedores',
+  'ingresos.anular': 'Anular ingresos y pagos a proveedores',
+  'proveedores.pagar': 'Registrar pagos a proveedores',
   'caja.ver': 'Ver movimientos de dinero',
   'caja.operar': 'Arquear y mover dinero entre medios',
+  'caja.sobregirar': 'Registrar egresos sin saldo suficiente',
   'gastos.gestionar': 'Registrar, ver y anular gastos',
-  'retiros.gestionar': 'Registrar, ver y anular retiros de socios',
+  'retiros.gestionar': 'Registrar, ver y anular aportes y retiros de socios',
+  'kpis.ver': 'Ver indicadores y gráficos',
   'usuarios.administrar': 'Administrar usuarios y permisos',
-  'config.administrar': 'Configurar la empresa',
-  'auditoria.ver': 'Consultar la auditoría'
+  'config.administrar': 'Configurar la empresa'
 };
+
+/** No se pueden otorgar a un operador, aunque la planilla diga lo contrario. */
+const SOLO_DUENO = ['stock.ajustar', 'usuarios.administrar', 'config.administrar'];
 
 const ROLES = {
-  ADMINISTRADOR: Object.keys(PERMISOS),
-  OPERADOR: ['productos.ver', 'clientes.ver', 'clientes.editar', 'ventas.ver', 'ventas.crear', 'cobros.crear']
+  DUENO: Object.keys(PERMISOS),
+  OPERADOR: ['productos.ver', 'codigos.vincular', 'clientes.ver', 'clientes.editar', 'ventas.ver', 'ventas.crear', 'cobros.crear']
 };
 
+/** Hasta la 0.3.0 el dueño se guardaba como ADMINISTRADOR. */
+function rolDe_(membresia) { return membresia.rol === 'ADMINISTRADOR' ? 'DUENO' : membresia.rol; }
+
 function permisosDe_(membresia) {
-  const base = ROLES[membresia.rol];
-  if (!base) return [];
-  if (membresia.rol === 'ADMINISTRADOR') return base.slice();
+  const rol = rolDe_(membresia);
+  if (rol === 'DUENO') return ROLES.DUENO.slice();
+  if (rol !== 'OPERADOR') return [];
   const extra = JSON.parse(membresia.permisosExtra || '[]');
   const quitados = JSON.parse(membresia.permisosQuitados || '[]');
-  return Object.keys(PERMISOS).filter((p) => (base.indexOf(p) >= 0 || extra.indexOf(p) >= 0) && quitados.indexOf(p) < 0);
+  return Object.keys(PERMISOS).filter((p) => (ROLES.OPERADOR.indexOf(p) >= 0 || extra.indexOf(p) >= 0) && quitados.indexOf(p) < 0 && SOLO_DUENO.indexOf(p) < 0);
 }
 
 // ===== Productos.js =====
@@ -1418,6 +2112,10 @@ function catalogo_(ctx) {
       presentacionId: p.presentacionId, nombre: p.nombre, factor: p.factor, precio: p.precio, estado: p.estado
     });
   });
+  const codigos = {};
+  ctx.db.filas('CodigosBarras').filter((c) => c.estado === 'ACTIVO').forEach((c) => {
+    (codigos[c.productoId] = codigos[c.productoId] || []).push({ codigoId: c.codigoId, codigo: String(c.codigo), presentacionId: c.presentacionId, cantidad: c.cantidad, origen: c.origen });
+  });
   const verCostos = ctx.puede('costos.ver');
   return {
     categorias: ctx.db.filas('Categorias'),
@@ -1425,7 +2123,7 @@ function catalogo_(ctx) {
     productos: ctx.db.filas('Productos').map((p) => {
       const s = ctx.db.porId('Stock', p.productoId);
       const r = Object.assign({}, p, {
-        stock: s ? s.cantidad : 0, contado: !!s, situacion: situacionStock_(p, s ? s.cantidad : 0),
+        stock: s ? s.cantidad : 0, contado: !!s, situacion: situacionStock_(p, s ? s.cantidad : 0, s ? ctx.config.inventario.umbralGeneral : null), codigos: codigos[p.productoId] || [],
         presentaciones: presentaciones[p.productoId] || []
       });
       if (!verCostos) delete r.costo;
@@ -1434,9 +2132,9 @@ function catalogo_(ctx) {
   };
 }
 
-/** Umbral de alerta: punto de reposición; si no está cargado, stock mínimo. */
-function situacionStock_(p, cantidad) {
-  const umbral = p.puntoReposicion !== null ? p.puntoReposicion : p.stockMinimo;
+/** Umbral de alerta: punto de reposición; si falta, stock mínimo; si falta, el general de la empresa (solo productos ya contados). */
+function situacionStock_(p, cantidad, general) {
+  const umbral = p.puntoReposicion !== null ? p.puntoReposicion : p.stockMinimo !== null ? p.stockMinimo : general === undefined ? null : general;
   if (cantidad < 0) return 'NEGATIVO';
   if (umbral !== null && cantidad <= umbral) return 'CRITICO';
   return cantidad === 0 ? 'SIN_STOCK' : 'NORMAL';
@@ -1457,7 +2155,9 @@ function validarProducto_(ctx, d) {
     stockSeguridad: numero_(d.stockSeguridad, 'Stock de seguridad', cant),
     puntoReposicion: numero_(d.puntoReposicion, 'Punto de reposición', cant),
     stockObjetivo: numero_(d.stockObjetivo, 'Stock objetivo', cant),
-    codigoBarras: texto_(d.codigoBarras, 'Código de barras', { max: 40 }),
+    kgPorUnidad: numero_(d.kgPorUnidad, 'Peso por unidad', { mayorQue: 0, decimales: 3 }),
+    controlaVencimiento: d.controlaVencimiento === true ? true : null,
+    revisar: texto_(d.revisar, 'A revisar', { max: 300 }),
     ubicacion: texto_(d.ubicacion, 'Ubicación', { max: 60 }),
     estado: uno_(d.estado || 'ACTIVO', ['ACTIVO', 'INACTIVO'], 'Estado')
   };
@@ -1490,6 +2190,7 @@ function guardarProducto_(ctx, datos) {
     ctx.tx.insertar('Productos', Object.assign({ productoId, version: 1, creadoEn: ctx.ahora, modificadoEn: ctx.ahora }, p));
     ctx.tx.auditar('PRODUCTO_CREADO', 'Producto', productoId, null, p);
   }
+  if (datos.codigoNuevo) vincular_(ctx, { codigo: datos.codigoNuevo, productoId });
   guardarPresentaciones_(ctx, productoId, lista_(datos.presentaciones || [], 'Presentaciones', 30));
   if (!ctx.tx.auditorias) fallo_('No hay cambios para guardar.');
   return { productoId };
@@ -1560,7 +2261,8 @@ function guardarCategoria_(ctx, datos) {
 
 /**
  * Único camino para cambiar existencias: actualiza el saldo y deja el movimiento en el mismo lote.
- * m: { producto, tipo, cantidad, unidad, factor, cantidadBase (con signo), refTipo, refId, motivo, costoUnitario }
+ * m: { producto, tipo, cantidad, unidad, factor, cantidadBase (con signo), refTipo, refId, motivo, costoUnitario,
+ *      sinLotes: el llamador ya resolvió los lotes }
  */
 function moverStock_(ctx, m) {
   const id = m.producto.productoId;
@@ -1574,6 +2276,7 @@ function moverStock_(ctx, m) {
     costoUnitario: m.costoUnitario === undefined ? m.producto.costo : m.costoUnitario,
     refTipo: m.refTipo, refId: m.refId, motivo: m.motivo || null, usuarioId: ctx.usuario.usuarioId, opId: ctx.tx.meta.opId
   });
+  if (m.cantidadBase < 0 && m.producto.controlaVencimiento && !m.sinLotes) consumirLotes_(ctx, m.producto, -m.cantidadBase, m.refTipo, m.refId);
   return nuevo;
 }
 
@@ -1627,8 +2330,19 @@ function ajustarStock_(ctx, datos) {
   return { stock };
 }
 
+/** Unidad alternativa: vender o ingresar por pieza lo que se lleva por kg, y viceversa. El peso puede indicarse en cada operación. */
+const ALTERNATIVA = 'alt';
+
 /** Sin presentación = unidad base. */
-function presentacionDe_(ctx, producto, presentacionId) {
+function presentacionDe_(ctx, producto, presentacionId, pesoUnidad) {
+  if (presentacionId === ALTERNATIVA) {
+    const factor = equivalencia_(producto.unidadBase, numero_(pesoUnidad, 'Peso por unidad de ' + producto.nombre, { mayorQue: 0, decimales: 3 }) || producto.kgPorUnidad);
+    if (!factor) fallo_('Indicá cuántos kg pesa cada unidad de ' + producto.nombre + '.');
+    return {
+      presentacionId: ALTERNATIVA, nombre: producto.unidadBase === 'kg' ? 'Unidad' : 'Kg', factor,
+      precio: producto.precio === null ? null : redondear_(producto.precio * factor, 2)
+    };
+  }
   if (!presentacionId) {
     const u = ctx.config.unidades.find((x) => x.id === producto.unidadBase);
     return { presentacionId: null, nombre: u ? u.nombre : producto.unidadBase, factor: 1, precio: producto.precio };
@@ -1655,7 +2369,9 @@ function listarMovStock_(ctx, datos) {
 
 function mapaUsuarios_(ctx) {
   const r = {};
-  directorio_().membresias.filter((m) => m.empresaId === ctx.empresaId).forEach((m) => { r[m.usuarioId] = m.nombre; });
+  const dir = directorio_();
+  dir.usuarios.filter(esPlataforma_).forEach((u) => { r[u.usuarioId] = NOMBRE_SUPER; });
+  dir.membresias.filter((m) => m.empresaId === ctx.empresaId).forEach((m) => { r[m.usuarioId] = m.nombre; });
   return r;
 }
 
@@ -1675,14 +2391,15 @@ function verificarStock_(ctx) {
 /* ---- Importación con revisión previa ---- */
 
 function revisarImportacion_(ctx, filas) {
-  const skus = {}, nombres = {};
+  const skus = {}, nombres = {}, cargados = {}, codigos = {};
   ctx.db.filas('Productos').forEach((p) => {
     if (p.sku) skus[normalizar_(p.sku)] = true;
-    nombres[normalizar_(p.nombre + '|' + (p.marca || ''))] = true;
+    cargados[normalizar_(p.nombre + '|' + (p.marca || ''))] = true;
   });
+  ctx.db.filas('CodigosBarras').forEach((c) => { if (c.estado === 'ACTIVO') codigos[c.codigo] = true; });
   const cats = ctx.db.filas('Categorias');
   return lista_(filas, 'Filas', 300).map((f, i) => {
-    const r = { linea: i + 1, errores: [], advertencias: [], producto: null, presentacion: null, categoriaNueva: null };
+    const r = { linea: i + 1, errores: [], advertencias: [], producto: null, presentacion: null, categoriaNueva: null, codigo: null, existente: false };
     try {
       objeto_(f, 'Fila');
       const cat = texto_(f.categoria, 'Categoría', { max: 60 });
@@ -1693,6 +2410,7 @@ function revisarImportacion_(ctx, filas) {
       if (!u) fallo_('Unidad desconocida: ' + f.unidad + '.');
       r.producto = validarProducto_(ctx, {
         sku: f.sku, nombre: f.nombre, marca: f.marca, descripcion: f.descripcion, unidadBase: u.id, precio: f.precio, costo: f.costo,
+        kgPorUnidad: f.kgPorUnidad, revisar: f.revisar,
         categoriaId: existente ? existente.categoriaId : null
       });
       if (f.presentacion || f.equivalencia) {
@@ -1702,8 +2420,13 @@ function revisarImportacion_(ctx, filas) {
           precio: numero_(f.precioPresentacion, 'Precio de la presentación', { mayorQue: 0 }), estado: 'ACTIVO'
         };
       } else if (f.precioPresentacion) fallo_('Precio de presentación sin presentación ni equivalencia.');
+      if (f.codigo) r.codigo = codigoValido_(f.codigo);
       const sku = normalizar_(r.producto.sku);
       const nom = normalizar_(r.producto.nombre + '|' + (r.producto.marca || ''));
+      // Repetir la importación no duplica ni pisa: lo que ya está cargado se saltea.
+      if (cargados[nom]) { r.existente = true; return r; }
+      if (r.codigo && codigos[r.codigo]) r.errores.push('Código de barras repetido.');
+      if (r.codigo) codigos[r.codigo] = true;
       if (sku && skus[sku]) r.errores.push('SKU repetido.');
       if (nombres[nom]) r.errores.push('Producto repetido (mismo nombre y marca).');
       if (sku) skus[sku] = true;
@@ -1724,7 +2447,9 @@ function importarProductos_(ctx, datos) {
   if (revision.some((r) => r.producto.precio !== null || (r.presentacion && r.presentacion.precio !== null))) exigir_(ctx, 'precios.editar');
   if (revision.some((r) => r.producto.costo !== null)) exigir_(ctx, 'costos.editar');
   const nuevas = {};
-  revision.forEach((r) => {
+  const aImportar = revision.filter((r) => !r.existente);
+  if (!aImportar.length) ctx.tx.auditar('IMPORTACION_SIN_CAMBIOS', 'Producto', '-', null, { yaCargados: revision.length });
+  aImportar.forEach((r) => {
     if (r.categoriaNueva) {
       const k = normalizar_(r.categoriaNueva);
       if (!nuevas[k]) {
@@ -1738,9 +2463,10 @@ function importarProductos_(ctx, datos) {
     if (r.presentacion) {
       ctx.tx.insertar('Presentaciones', Object.assign({ presentacionId: nuevoId_('pre'), productoId, creadoEn: ctx.ahora, modificadoEn: ctx.ahora }, r.presentacion));
     }
+    if (r.codigo) vincular_(ctx, { codigo: r.codigo, productoId });
     ctx.tx.auditar('PRODUCTO_IMPORTADO', 'Producto', productoId, null, Object.assign({}, r.producto, { presentacion: r.presentacion }));
   });
-  return { importados: revision.length, categorias: Object.keys(nuevas).length };
+  return { importados: aImportar.length, omitidos: revision.length - aImportar.length, categorias: Object.keys(nuevas).length };
 }
 
 // ===== Promociones.js =====
@@ -1842,6 +2568,222 @@ function guardarPrecioCliente_(ctx, datos) {
   }
   ctx.tx.auditar('PRECIO_CLIENTE', 'Cliente', datos.clienteId, { precio: vigente }, { producto: a.producto.nombre, presentacion: a.pres.nombre, precio });
   return {};
+}
+
+// ===== Respaldos.js =====
+/**
+ * Respaldos. Cada uno es una copia completa de la planilla de la empresa (o de la central), verificada contra el original.
+ * Se hacen con el bloqueo tomado, para que ninguna operación quede a mitad de camino en la copia.
+ */
+function accionesRespaldos_() {
+  return {
+    'plataforma.respaldos': { ambito: 'plataforma', fn: listarRespaldos_ },
+    'plataforma.respaldar': { ambito: 'plataforma', fn: (c, d) => copiar_(c, d.empresaId ? String(d.empresaId) : null) },
+    'plataforma.restaurar': { ambito: 'plataforma', escribe: true, base: 'central', fn: restaurar_ }
+  };
+}
+
+/**
+ * Para un activador diario (ver INSTALACION.md). Es pública porque los activadores no admiten funciones privadas; no devuelve nada y
+ * hace a lo sumo un respaldo por planilla cada RESPALDO_DIAS (7 si no se define), así que llamarla de más no tiene efecto.
+ */
+function respaldar() {
+  const inicio = Date.now();
+  const dias = Number(props_().getProperty('RESPALDO_DIAS')) || 7;
+  const limite = new Date(inicio - dias * 86400000 + 3600000).toISOString();
+  const db = dbCentral_();
+  const hechos = db.filas('Respaldos').filter((r) => r.resultado === 'OK' && r.fechaHora > limite);
+  const ctx = {
+    ahora: new Date(inicio).toISOString(),
+    usuario: db.filas('Usuarios').find(esPlataforma_) || { usuarioId: 'sistema', email: 'sistema' }
+  };
+  [null].concat(db.filas('Empresas').filter((e) => e.estado !== 'CREANDO').map((e) => e.empresaId)).forEach((id) => {
+    // Lo que no entre en el tiempo permitido por Google queda para la ejecución siguiente.
+    if (Date.now() - inicio > 240000 || hechos.some((r) => r.empresaId === id)) return;
+    try { copiar_(ctx, id); } catch (e) { console.error('Respaldo de ' + (id || 'la central') + ': ' + e); }
+  });
+}
+
+/** Cantidad de filas y huella del contenido de cada hoja. */
+function huellaPlanilla_(ss, tablas) {
+  const r = {};
+  Object.keys(tablas).forEach((t) => {
+    const v = ss.getSheetByName(t).getDataRange().getValues();
+    r[t] = { filas: v.length - 1, huella: sha256_(JSON.stringify(v)) };
+  });
+  return r;
+}
+
+function copiar_(ctx, empresaId) {
+  return conBloqueo_(() => {
+    const db = dbCentral_();
+    const e = empresaId ? db.porId('Empresas', empresaId) : null;
+    if (empresaId && (!e || !e.spreadsheetId)) throw new ErrorApp('NO_ENCONTRADO', 'La empresa no existe.');
+    const tablas = e ? TABLAS_EMPRESA : TABLAS_CENTRAL;
+    const origen = SpreadsheetApp.openById(e ? e.spreadsheetId : db.spreadsheetId);
+    const nombre = 'RUNO respaldo · ' + (e ? e.nombre : 'Registro central') + ' · ' + ctx.ahora.slice(0, 16).replace('T', ' ') + ' UTC';
+    let copiaId = null, detalle = null, filas = 0;
+    try {
+      const antes = huellaPlanilla_(origen, tablas);
+      const copia = origen.copy(nombre);
+      copiaId = copia.getId();
+      const despues = huellaPlanilla_(copia, tablas);
+      const distintas = Object.keys(antes).filter((t) => antes[t].huella !== despues[t].huella);
+      if (distintas.length) detalle = 'La copia difiere en ' + distintas.join(', ');
+      filas = Object.keys(antes).reduce((a, t) => a + antes[t].filas, 0);
+    } catch (err) {
+      detalle = err instanceof ErrorApp ? err.message : 'No se pudo copiar la planilla.';
+      console.error('Respaldo: ' + err);
+    }
+    const resultado = detalle ? 'ERROR' : 'OK';
+    const tx = txSistema_(ctx, db, 'plataforma.respaldar');
+    tx.meta.empresaId = empresaId;
+    const respaldoId = nuevoId_('res');
+    tx.insertar('Respaldos', { respaldoId, empresaId, nombre, spreadsheetId: copiaId, fechaHora: ctx.ahora, resultado, detalle, filas });
+    tx.auditar('RESPALDO_' + resultado, 'Respaldo', respaldoId, null, { nombre, filas, detalle });
+    tx.confirmar({});
+    if (detalle) throw new ErrorApp('RESPALDO_FALLIDO', detalle);
+    return { respaldoId, nombre, filas };
+  });
+}
+
+function listarRespaldos_() {
+  const empresas = {};
+  directorio_().empresas.forEach((e) => { empresas[e.empresaId] = e.nombre; });
+  return dbCentral_().filas('Respaldos').slice(-100).reverse().map((r) => ({
+    respaldoId: r.respaldoId, empresaId: r.empresaId, empresa: r.empresaId ? empresas[r.empresaId] : 'Registro central', fechaHora: r.fechaHora, resultado: r.resultado, detalle: r.detalle, filas: r.filas
+  }));
+}
+
+/**
+ * La empresa pasa a usar una copia nueva del respaldo. La planilla que estaba en uso no se toca ni se borra, y su identificador
+ * queda en la auditoría: si la restauración fue un error, se puede volver atrás. El respaldo tampoco se modifica.
+ */
+function restaurar_(ctx, datos) {
+  const db = ctx.tx.db;
+  const r = db.porId('Respaldos', datos.respaldoId);
+  if (!r || r.resultado !== 'OK' || !r.empresaId) throw new ErrorApp('NO_ENCONTRADO', 'Ese respaldo no se puede restaurar desde la aplicación.');
+  const e = db.porId('Empresas', r.empresaId);
+  const copia = SpreadsheetApp.openById(r.spreadsheetId).copy('RUNO · ' + e.nombre + ' (restaurada ' + ctx.ahora.slice(0, 10) + ')');
+  asegurarEsquema_(copia, TABLAS_EMPRESA);
+  SpreadsheetApp.flush();
+  const problemas = verificarEsquema_(copia, TABLAS_EMPRESA);
+  if (problemas.length) throw new ErrorApp('RESPALDO_FALLIDO', 'El respaldo tiene problemas y no se restauró: ' + problemas.slice(0, 5).join('; '));
+  const dbCopia = new Db(copia.getId(), TABLAS_EMPRESA);
+  const suma = {};
+  dbCopia.filas('MovStock').forEach((m) => { suma[m.productoId] = redondear_((suma[m.productoId] || 0) + m.cantidadBase, 3); });
+  const descuadres = dbCopia.filas('Stock').filter((s) => s.cantidad !== (suma[s.productoId] || 0)).length;
+  const antes = e.spreadsheetId;
+  ctx.tx.meta.empresaId = e.empresaId;
+  ctx.tx.actualizar('Empresas', e.empresaId, { spreadsheetId: copia.getId(), modificadoEn: ctx.ahora });
+  ctx.tx.auditar('EMPRESA_RESTAURADA', 'Empresa', e.empresaId, { spreadsheetId: antes }, { spreadsheetId: copia.getId(), respaldo: r.nombre });
+  return { empresaId: e.empresaId, respaldo: r.nombre, descuadres };
+}
+
+// ===== Socios.js =====
+/** Aportes y retiros de socios. Van aparte de los gastos operativos: no forman parte del resultado del negocio. */
+function accionesSocios_() {
+  const r = { ambito: 'empresa', permiso: 'retiros.gestionar' };
+  const e = { escribe: true };
+  return {
+    'retiros.listar': Object.assign({}, r, { fn: listarRetiros_ }),
+    'retiros.registrar': Object.assign({}, r, e, { fn: registrarRetiro_ }),
+    'retiros.anular': Object.assign({}, r, e, { fn: (c, d) => anularEgreso_(c, d, 'Retiros', 'RETIRO') }),
+    'aportes.listar': Object.assign({}, r, { fn: listarAportes_ }),
+    'aportes.registrar': Object.assign({}, r, e, { fn: registrarAporte_ }),
+    'aportes.anular': Object.assign({}, r, e, { fn: anularAporte_ })
+  };
+}
+
+function registrarRetiro_(ctx, datos) {
+  const retiroId = nuevoId_('ret');
+  const socio = elegir_(ctx, 'socios', datos.socioId, 'Socio');
+  const r = {
+    fecha: fechaOperacion_(ctx, datos.fecha), socioId: socio.id, importe: importe_(datos.importe, 'Importe'),
+    medioId: elegir_(ctx, 'mediosPago', datos.medioId, 'Medio de pago').id, nota: texto_(datos.nota, 'Nota')
+  };
+  controlarSaldo_(ctx, datos, [r]);
+  ctx.tx.insertar('Retiros', Object.assign({ retiroId, fechaHora: ctx.ahora, usuarioId: ctx.usuario.usuarioId, estado: 'CONFIRMADO', opId: ctx.tx.meta.opId }, r));
+  moverDinero_(ctx, r.medioId, 'RETIRO', -r.importe, 'RETIRO', retiroId, socio.nombre, r.fecha);
+  ctx.tx.auditar('RETIRO_REGISTRADO', 'Retiro', retiroId, null, r);
+  return { retiroId };
+}
+
+/** Acumulado, período filtrado y serie mensual por socio, con la diferencia entre el que más y el que menos retiró. */
+function listarRetiros_(ctx, datos) {
+  const r = listarEgresos_(ctx, datos, 'Retiros');
+  const todos = ctx.db.filas('Retiros');
+  const periodo = filtrarFechas_(todos, datos);
+  const meses = [];
+  for (let i = 0, f = ctx.hoy.slice(0, 7); i < 6; i++) { meses.unshift(f); f = sumarDias_(f + '-01', -1).slice(0, 7); }
+  r.socios = ctx.config.socios.filter((s) => s.activo || todos.some((x) => x.socioId === s.id)).map((s) => {
+    const suyos = (l) => l.filter((x) => x.socioId === s.id);
+    return {
+      socio: s.nombre, acumulado: sumarVigentes_(suyos(todos)), periodo: sumarVigentes_(suyos(periodo)),
+      meses: meses.map((m) => sumarVigentes_(suyos(todos).filter((x) => x.fecha.slice(0, 7) === m)))
+    };
+  });
+  const brecha = (k) => { const v = r.socios.map((s) => cent_(s[k])); return v.length > 1 ? pesos_(Math.max.apply(null, v) - Math.min.apply(null, v)) : 0; };
+  r.diferencia = { acumulado: brecha('acumulado'), periodo: brecha('periodo') };
+  r.meses = meses;
+  return r;
+}
+
+/**
+ * División libre: modo PORCENTAJE (suma 100, reparto exacto al centavo) o IMPORTE (suma el total).
+ * partes: [{ socioId, valor }]; un socio en 0 no genera registro.
+ */
+function registrarAporte_(ctx, datos) {
+  const total = importe_(datos.importe, 'Importe total');
+  const modo = uno_(datos.modo, ['PORCENTAJE', 'IMPORTE'], 'Forma de dividir');
+  const vistos = {};
+  const partes = lista_(datos.partes, 'Socios', 20).map((p) => {
+    const socio = elegir_(ctx, 'socios', objeto_(p, 'Socio').socioId, 'Socio');
+    if (vistos[socio.id]) fallo_('Socio repetido: ' + socio.nombre + '.');
+    vistos[socio.id] = true;
+    return { socio, valor: numero_(p.valor, 'Parte de ' + socio.nombre, { obligatorio: true, min: 0, max: modo === 'PORCENTAJE' ? 100 : undefined }) };
+  }).filter((p) => p.valor > 0);
+  const suma = partes.reduce((a, p) => a + cent_(p.valor), 0);
+  if (suma !== (modo === 'PORCENTAJE' ? 10000 : cent_(total))) {
+    fallo_(modo === 'PORCENTAJE' ? 'Los porcentajes suman ' + pesos_(suma) + ' % y deben sumar 100 %.' : 'Las partes suman ' + moneda_(pesos_(suma)) + ' y el aporte es de ' + moneda_(total) + '.');
+  }
+  const importes = modo === 'IMPORTE' ? partes.map((p) => cent_(p.valor)) : repartir_(cent_(total), partes.map((p) => cent_(p.valor)));
+  const grupoId = nuevoId_('apg');
+  const comun = {
+    grupoId, fecha: fechaOperacion_(ctx, datos.fecha), fechaHora: ctx.ahora, medioId: elegir_(ctx, 'mediosPago', datos.medioId, 'Medio').id,
+    nota: texto_(datos.nota, 'Nota'), usuarioId: ctx.usuario.usuarioId, estado: 'CONFIRMADO', opId: ctx.tx.meta.opId
+  };
+  const detalle = partes.map((p, i) => {
+    const importe = pesos_(importes[i]);
+    if (!importe) return null;
+    ctx.tx.insertar('Aportes', Object.assign({ aporteId: nuevoId_('apo'), socioId: p.socio.id, importe, porcentaje: redondear_((importe / total) * 100, 2) }, comun));
+    moverDinero_(ctx, comun.medioId, 'APORTE', importe, 'APORTE', grupoId, p.socio.nombre, comun.fecha);
+    return { socioId: p.socio.id, importe };
+  }).filter(Boolean);
+  ctx.tx.auditar('APORTE_REGISTRADO', 'Aporte', grupoId, null, { total, modo, medioId: comun.medioId, fecha: comun.fecha, partes: detalle }, comun.nota);
+  return { grupoId, partes: detalle };
+}
+
+/** Anula el aporte completo, con todas sus partes. */
+function anularAporte_(ctx, datos) {
+  const motivo = texto_(datos.motivo, 'Motivo', { obligatorio: true });
+  const filas = ctx.db.filas('Aportes').filter((a) => a.grupoId === datos.id);
+  if (!filas.length) throw new ErrorApp('NO_ENCONTRADO', 'El aporte no existe.');
+  if (filas.some((a) => a.estado !== 'CONFIRMADO')) throw new ErrorApp('YA_ANULADO', 'El aporte ya estaba anulado.');
+  filas.forEach((a) => ctx.tx.actualizar('Aportes', a.aporteId, { estado: 'ANULADO', anuladaEn: ctx.ahora, anuladaPor: ctx.usuario.usuarioId, anulacionMotivo: motivo }));
+  revertirDinero_(ctx, 'APORTE', datos.id);
+  ctx.tx.auditar('APORTE_ANULADO', 'Aporte', datos.id, { estado: 'CONFIRMADO' }, { estado: 'ANULADO' }, motivo);
+  return {};
+}
+
+function listarAportes_(ctx, datos) {
+  const r = listarEgresos_(ctx, datos, 'Aportes');
+  const todos = ctx.db.filas('Aportes');
+  const periodo = filtrarFechas_(todos, datos);
+  r.socios = ctx.config.socios.filter((s) => s.activo || todos.some((x) => x.socioId === s.id)).map((s) => ({
+    socio: s.nombre, periodo: sumarVigentes_(periodo.filter((x) => x.socioId === s.id)), acumulado: sumarVigentes_(todos.filter((x) => x.socioId === s.id))
+  }));
+  return r;
 }
 
 // ===== Util.js =====
@@ -1954,6 +2896,21 @@ function repartir_(totalCent, bases) {
   return partes.map((p) => p.piso);
 }
 
+/** Un mismo código puede leerse como UPC-A (12 dígitos) o EAN-13 con cero adelante. Se comparte con el navegador. */
+function codigoNormal_(v) {
+  const s = String(v === null || v === undefined ? '' : v).trim();
+  return /^0\d{12}$/.test(s) ? s.slice(1) : s;
+}
+
+/**
+ * Operar un producto por kg en unidades sueltas, o al revés. kg = peso de una unidad.
+ * Devuelve cuántas unidades base representa 1 de la unidad alternativa, o null si no corresponde o falta el peso.
+ */
+function equivalencia_(unidadBase, kg) {
+  if (!(kg > 0)) return null;
+  return unidadBase === 'kg' ? kg : unidadBase === 'unidad' ? redondear_(1 / kg, 6) : null;
+}
+
 /* ---- Fechas comerciales (AAAA-MM-DD en la zona de la empresa) ---- */
 
 function sumarDias_(fecha, dias) {
@@ -1968,7 +2925,7 @@ function normalizar_(s) {
 
 function paginar_(filas, datos) {
   const pagina = numero_(datos.pagina, 'Página', { min: 1, decimales: 0 }) || 1;
-  const tam = 50;
+  const tam = datos.todo === true ? 5000 : 50; // todo: exportaciones
   return { total: filas.length, pagina, paginas: Math.max(1, Math.ceil(filas.length / tam)), filas: filas.slice((pagina - 1) * tam, pagina * tam) };
 }
 
@@ -2054,12 +3011,16 @@ function prepararLineas_(ctx, items, clienteId) {
   const agregar = (it, combo) => {
     const p = ctx.db.porId('Productos', it.productoId);
     if (!p || p.estado !== 'ACTIVO') fallo_('Hay un producto inexistente o inactivo.');
-    const pres = presentacionDe_(ctx, p, it.presentacionId);
+    const pres = presentacionDe_(ctx, p, it.presentacionId, it.pesoUnidad);
     if (pres.precio === null) fallo_(p.nombre + ' no tiene precio cargado.');
-    const mismo = (x) => x.productoId === p.productoId && x.presentacionId === pres.presentacionId;
+    // Por unidad alternativa se calcula en unidad base: mismo precio por kg, mismas promociones y mismo precio especial.
+    const alt = pres.presentacionId === ALTERNATIVA;
+    const cantidadBase = redondear_(it.cantidad * pres.factor, 3);
+    if (!cantidadBase) fallo_('La cantidad de ' + p.nombre + ' es demasiado chica.');
+    const mismo = (x) => x.productoId === p.productoId && x.presentacionId === (alt ? null : pres.presentacionId);
     const especial = especiales.find(mismo);
     lineas.push({
-      producto: p, pres, precio: pres.precio, cantidad: it.cantidad, cantidadBase: redondear_(it.cantidad * pres.factor, 3), combo, manual: it.manual || null,
+      producto: p, pres, precio: alt ? p.precio : pres.precio, cantidad: alt ? cantidadBase : it.cantidad, cantidadVista: it.cantidad, cantidadBase, combo, manual: it.manual || null,
       especial: especial ? especial.precio : null, promos: promos.filter((x) => x.tipo !== 'COMBO' && mismo(x))
     });
   };
@@ -2081,7 +3042,7 @@ function prepararLineas_(ctx, items, clienteId) {
       const valor = numero_(it.descuentoValor, 'Descuento de ' + nombre, { obligatorio: true, min: 0, max: tipo === 'PORCENTAJE' ? 100 : undefined });
       if (valor) manual = { tipo, valor };
     }
-    agregar({ productoId: it.productoId, presentacionId: it.presentacionId, cantidad, manual }, null);
+    agregar({ productoId: it.productoId, presentacionId: it.presentacionId, pesoUnidad: it.pesoUnidad, cantidad, manual }, null);
   });
   if (!lineas.length) fallo_('Agregá al menos un producto.');
   return { lineas, combos };
@@ -2095,7 +3056,7 @@ function calcularLineas_(ctx, items, globalPorc, clienteId) {
     if (!c.bruto) fallo_('El importe de ' + l.producto.nombre + ' es cero.');
     if (c.dto > c.bruto) fallo_('El descuento de ' + l.producto.nombre + ' supera su importe.');
     if (l.combo !== null) { c.promocionId = combos[l.combo].promocion.promocionId; c.nombre = combos[l.combo].promocion.nombre; }
-    return Object.assign({ producto: l.producto, pres: l.pres, cantidad: l.cantidad, cantidadBase: l.cantidadBase }, c);
+    return Object.assign({ producto: l.producto, pres: l.pres, cantidad: l.cantidadVista, cantidadBase: l.cantidadBase }, c);
   });
 }
 
@@ -2243,6 +3204,7 @@ function anularVenta_(ctx, datos) {
       factor: d.factor, cantidadBase: d.cantidadBase, refTipo: 'VENTA', refId: v.ventaId, motivo, costoUnitario: d.costoUnitario
     });
   });
+  revertirLotes_(ctx, 'VENTA', v.ventaId);
   revertirDinero_(ctx, 'VENTA', v.ventaId);
   if (v.pendiente) moverCuenta_(ctx, v.clienteId, 'ANULACION_CARGO', -v.pendiente, 'VENTA', v.ventaId);
   return { ventaId: v.ventaId };

@@ -110,9 +110,9 @@ test('14 y 15. ajuste de stock: administrador sí, operador no, y el rechazo que
 
 test('16, 17 y 18. gastos y retiros separados', () => {
   const e = base();
-  e.admin.ok('gastos.registrar', { categoriaId: 'combustible', concepto: 'Nafta', importe: 200, medioId: 'efectivo' });
-  e.admin.ok('retiros.registrar', { socioId: 'socio1', importe: 500, medioId: 'efectivo' });
-  const r2 = e.admin.ok('retiros.registrar', { socioId: 'socio2', importe: 300, medioId: 'transferencia' });
+  e.admin.ok('gastos.registrar', { categoriaId: 'combustible', concepto: 'Nafta', importe: 200, medioId: 'efectivo', avisosAceptados: ['SALDO_INSUFICIENTE'] });
+  e.admin.ok('retiros.registrar', { socioId: 'socio1', importe: 500, medioId: 'efectivo', avisosAceptados: ['SALDO_INSUFICIENTE'] });
+  const r2 = e.admin.ok('retiros.registrar', { socioId: 'socio2', importe: 300, medioId: 'transferencia', avisosAceptados: ['SALDO_INSUFICIENTE'] });
   const r = e.admin.ok('inicio.resumen');
   assert.equal(r.gastosMes, 200);
   assert.deepEqual(r.retirosMes.map((x) => x.importe), [500, 300]);

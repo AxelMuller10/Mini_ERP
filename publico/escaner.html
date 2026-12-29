@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<!--
+  Escáner de RUNO. Página auxiliar: Google no permite usar la cámara dentro de Apps Script, así que la cámara corre acá y
+  cada código leído se envía a la ventana de RUNO que la abrió. No guarda nada, no conoce datos del comercio ni necesita ingreso.
+-->
+<html lang="es-AR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Escáner · RUNO</title>
+<link rel="icon" href="icono.png">
+<style>
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { background: #141b2d; color: #fff; font: 17px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; display: flex; flex-direction: column; height: 100dvh; }
+header { display: flex; align-items: center; gap: .7rem; padding: .7rem 1rem; }
+header img { width: 36px; height: 36px; }
+header b { flex: 1; }
+button { font: inherit; font-weight: 600; min-height: 48px; padding: 0 1.2rem; border-radius: 8px; border: 1px solid #fff; background: none; color: #fff; cursor: pointer; }
+button.principal { background: #14968a; border-color: #14968a; }
+#visor { position: relative; flex: 1; min-height: 0; overflow: hidden; background: #000; }
+video { width: 100%; height: 100%; object-fit: cover; }
+#guia { position: absolute; left: 8%; right: 8%; top: 32%; height: 36%; border: 3px solid #fff; border-radius: 12px; box-shadow: 0 0 0 100vmax rgb(0 0 0 / .35); }
+#guia.bien { border-color: #2fd18b; } #guia.mal { border-color: #ffb03a; }
+#estado { padding: .9rem 1rem; min-height: 5.2rem; margin: 0; }
+#estado b { display: block; font-size: 1.15rem; }
+footer { display: flex; gap: .7rem; padding: 0 1rem 1rem; } footer button { flex: 1; }
+</style>
+</head>
+<body>
+<header><img src="icono.png" alt=""><b>Escáner</b><span id="cuenta"></span></header>
+<div id="visor"><video id="video" playsinline muted></video><div id="guia"></div></div>
+<p id="estado" role="status" aria-live="polite">Iniciando la cámara…</p>
+<footer><button id="luz" type="button" hidden>Linterna</button><button id="listo" type="button" class="principal">Listo, volver a RUNO</button></footer>
+<script>
+const FORMATOS = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'itf'];
+const $ = (id) => document.getElementById(id);
+const par = new URLSearchParams(location.hash.slice(1));
+const origen = par.get('origen') || '', clave = par.get('clave') || '';
+// Solo se habla con una ventana de Apps Script (o con la demostración local).
+const destino = /^https:\/\/([a-z0-9-]+\.)+googleusercontent\.com$/.test(origen) || (origen === location.origin && location.hostname === '127.0.0.1') ? origen : null;
+const enviar = (m) => { if (window.opener && destino) window.opener.postMessage({ runo: 1, clave, ...m }, destino); };
+const decir = (titulo, texto) => { $('estado').replaceChildren(Object.assign(document.createElement('b'), { textContent: titulo }), texto || ''); };
+
+let audio;
+function sonar(bien) {
+  try {
+    audio = audio || new AudioContext();
+    const o = audio.createOscillator(), g = audio.createGain();
+    o.frequency.value = bien ? 1200 : 320; g.gain.value = 0.15;
+    o.connect(g).connect(audio.destination); o.start(); o.stop(audio.currentTime + (bien ? 0.09 : 0.25));
+  } catch (e) { /* sin sonido */ }
+  if (navigator.vibrate) navigator.vibrate(bien ? 60 : [60, 60, 60]);
+}
+function marcar(clase) { $('guia').className = clase; setTimeout(() => { $('guia').className = ''; }, 700); }
+
+let leidos = 0;
+window.addEventListener('message', (e) => {
+  if (e.source !== window.opener || e.origin !== destino || !e.data || e.data.clave !== clave || e.data.tipo !== 'respuesta') return;
+  decir(e.data.titulo, e.data.texto); marcar(e.data.ok ? 'bien' : 'mal'); sonar(e.data.ok);
+  if (e.data.ok) $('cuenta').textContent = ++leidos + (leidos === 1 ? ' leído' : ' leídos');
+});
+
+async function lector() {
+  if ('BarcodeDetector' in window) {
+    const f = (await BarcodeDetector.getSupportedFormats()).filter((x) => FORMATOS.includes(x));
+    if (f.includes('ean_13')) { const d = new BarcodeDetector({ formats: f }); return async (v) => { const r = await d.detect(v); return r[0] ? r[0].rawValue : null; }; }
+  }
+  await new Promise((ok, mal) => { const s = document.createElement('script'); s.src = 'zxing-0.21.3.min.js'; s.onload = ok; s.onerror = mal; document.head.append(s); });
+  const Z = window.ZXing, F = Z.BarcodeFormat;
+  const pistas = new Map([[Z.DecodeHintType.POSSIBLE_FORMATS, [F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.CODE_128, F.CODE_39, F.ITF]], [Z.DecodeHintType.TRY_HARDER, true]]);
+  const r = new Z.MultiFormatReader(); r.setHints(pistas);
+  const c = document.createElement('canvas'), x = c.getContext('2d', { willReadFrequently: true });
+  return async (v) => {
+    // Solo la franja de la guía, para leer más rápido.
+    const w = v.videoWidth, h = v.videoHeight, k = Math.min(1, 1000 / w);
+    c.width = w * k; c.height = h * 0.5 * k;
+    x.drawImage(v, 0, h * 0.25, w, h * 0.5, 0, 0, c.width, c.height);
+    try { return r.decode(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(c)))).getText(); } catch (e) { return null; }
+  };
+}
+
+async function empezar() {
+  if (!window.opener || !destino) return decir('Abrí el escáner desde RUNO', 'Esta página solo funciona con el botón Escanear de la aplicación.');
+  enviar({ tipo: 'listo' });
+  let flujo;
+  try {
+    flujo = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } } });
+  } catch (e) {
+    return decir('No se pudo usar la cámara', e.name === 'NotAllowedError' ? 'Permití la cámara para este sitio en el navegador y volvé a abrir el escáner.' : 'Usá "Sacar foto" o escribí el código en RUNO.');
+  }
+  const v = $('video');
+  v.srcObject = flujo; await v.play();
+  const pista = flujo.getVideoTracks()[0];
+  if (pista.getCapabilities && pista.getCapabilities().torch) {
+    let on = false;
+    $('luz').hidden = false;
+    $('luz').onclick = () => { on = !on; pista.applyConstraints({ advanced: [{ torch: on }] }); };
+  }
+  let leer;
+  try { leer = await lector(); } catch (e) { return decir('No se pudo cargar el lector', 'Revisá la conexión y volvé a abrir el escáner.'); }
+  decir('Apuntá al código de barras', 'Mantenelo dentro del recuadro.');
+  let ultimo = null, hasta = 0, previo = null;
+  for (;;) {
+    let c = null;
+    try { c = v.readyState >= 2 ? await leer(v) : null; } catch (e) { /* cuadro ilegible */ }
+    const ahora = Date.now();
+    // Dos lecturas iguales seguidas evitan códigos mal leídos; el mismo código se vuelve a contar recién si se retira un instante.
+    if (c && c === previo) {
+      if (c !== ultimo || ahora > hasta) { decir(c, 'Enviando…'); enviar({ tipo: 'codigo', codigo: c }); }
+      ultimo = c; hasta = ahora + 1200;
+    }
+    if (c) previo = c;
+    await new Promise((r) => setTimeout(r, 90));
+  }
+}
+$('listo').onclick = () => { enviar({ tipo: 'fin' }); window.close(); decir('Ya podés cerrar esta pestaña', 'Los códigos quedaron cargados en RUNO.'); };
+document.body.addEventListener('pointerdown', () => { try { audio = audio || new AudioContext(); audio.resume(); } catch (e) { /* sin sonido */ } }, { once: true });
+empezar();
+</script>
+</body>
+</html>

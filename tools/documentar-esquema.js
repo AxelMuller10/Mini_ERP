@@ -11,14 +11,19 @@ const PROPOSITO = {
   Empresas: 'Comercios registrados y la planilla de cada uno. `estado`: CREANDO, ACTIVA, INACTIVA.', Usuarios: 'Personas. `googleSub` es el identificador permanente de su cuenta de Google.',
   Membresias: 'Qué usuario accede a qué empresa, con qué rol y qué permisos sumados o quitados.', Sesiones: 'Sesiones emitidas. `sesionId` es el hash del token; el token nunca se guarda.',
   Operaciones: 'Marca de idempotencia: una fila por escritura confirmada, con su resultado.', Auditoria: 'Quién hizo qué, con valores anteriores y posteriores. La escribe solo el servidor.', Esquema: 'Versión de la estructura.',
-  Config: 'Parámetros de la empresa en JSON.', Contadores: 'Última numeración de ventas y cobros.', Categorias: 'Categorías y subcategorías (`padreId`, un nivel).',
-  Productos: 'Maestro. `costo` y `precio` son por unidad base; vacío = pendiente de cargar.', Presentaciones: 'Packs, cajas y bultos. `factor` = unidades base que contiene. `precio` vacío = precio base × factor.',
+  Config: 'Parámetros de la empresa en JSON.', Contadores: 'Última numeración de ventas, cobros, ingresos y códigos internos.', Categorias: 'Categorías y subcategorías (`padreId`, un nivel).',
+  Productos: 'Maestro. `costo` y `precio` son por unidad base; vacío = pendiente de cargar. `kgPorUnidad` permite operar por pieza lo que se lleva por kg y al revés. `revisar` = motivo por el que falta validarlo. `codigoBarras` quedó de la 0.3.0: hoy se usa CodigosBarras.', Presentaciones: 'Packs, cajas y bultos. `factor` = unidades base que contiene. `precio` vacío = precio base × factor.',
   Stock: 'Saldo por producto, en unidad base. Siempre igual a la suma de MovStock.', MovStock: 'Movimientos. `cantidadBase` lleva signo. No se modifica ni borra.',
   Clientes: 'Clientes registrados. `limiteCredito` vacío = sin límite.', SaldosClientes: 'Saldo de cuenta corriente; positivo = debe.', MovCuentaCorriente: 'Cargos y pagos con signo y saldo posterior.',
   Ventas: 'Cabecera. `cobrado` y `pendiente` son los del momento de la venta. Las columnas `comprobanteExternoId` a `sincError` están reservadas para facturación externa.',
   Promociones: 'Por cantidad, segunda unidad y combos. `componentes`: JSON con los productos del combo.', PreciosCliente: 'Precio especial por cliente, producto y presentación.', Arqueos: 'Comparación entre saldo esperado y contado, por medio.',
   VentasDetalle: 'Líneas con precio, descuentos y costo congelados. `neto` ya descuenta el global repartido.', Cobros: 'Cobros de cuenta corriente.', Pagos: 'Un registro por medio de pago de cada venta o cobro.',
-  MovDinero: 'Ingresos y egresos con signo, por medio de pago y con referencia a su origen.', Gastos: 'Gastos operativos.', Retiros: 'Retiros de socios, separados de los gastos.'
+  MovDinero: 'Ingresos y egresos con signo, por medio de pago y con referencia a su origen.', Gastos: 'Gastos operativos.', Retiros: 'Retiros de socios, separados de los gastos.', Aportes: 'Una fila por socio; `grupoId` une las partes de un mismo aporte.',
+  CodigosBarras: 'Uno a muchos por producto. Cada lectura suma `cantidad` × factor de la presentación. `origen`: FABRICANTE o INTERNO.',
+  Lotes: 'Solo de productos con control de vencimiento. `saldo` en unidad base.', MovLotes: 'Entradas y salidas de cada lote, con signo.',
+  Proveedores: 'Proveedores registrados.', MovProveedores: 'Cuenta de cada proveedor; positivo aumenta lo que se le debe.',
+  Ingresos: 'Cabecera de compra. `recepcion`: PENDIENTE, PARCIAL, COMPLETA o CERRADA (con faltantes).', IngresosDetalle: 'Líneas. `costoFinalBase` = (importe − descuento + adicional) ÷ cantidad en unidad base.',
+  Recepciones: 'Cada llegada de mercadería, con su lote.', Respaldos: 'Copias hechas, con su verificación.'
 };
 const seccion = (titulo, tablas) => '## ' + titulo + '\n\n' + Object.entries(tablas).map(([t, cols]) => {
   if (!PROPOSITO[t]) throw new Error('Falta documentar ' + t);

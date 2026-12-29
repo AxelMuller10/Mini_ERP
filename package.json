@@ -1,8 +1,8 @@
 {
-  "name": "mini-erp",
+  "name": "runo-erp",
   "private": true,
-  "version": "0.3.0",
-  "description": "Gestión comercial multiempresa sobre Google Apps Script y Sheets",
+  "version": "2.0.0",
+  "description": "RUNO ERP: gestión comercial multiempresa sobre Google Apps Script y Sheets",
   "scripts": {
     "test": "node --test test/*.test.js",
     "build": "node tools/empaquetar.js",

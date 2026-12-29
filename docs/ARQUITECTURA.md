@@ -16,7 +16,7 @@ Navegador ── google.script.run ──► api() ─► identidad ─► empre
 | Escritura | API de Sheets, `batchUpdate` | Es atómica: venta, pagos, stock, cuenta corriente, auditoría e idempotencia se graban todos o ninguno |
 | Lectura | `SpreadsheetApp` | No consume el cupo por minuto de la API |
 | Entrada | Una única función `api()` | Un solo lugar valida identidad, empresa y permiso. Las funciones terminadas en `_` no son accesibles desde el navegador |
-| Librerías | Ninguna | |
+| Librerías | Solo ZXing 0.21.3 para leer códigos donde el navegador no trae lector (iPhone, Windows). Se baja recién al usarla y se verifica su huella | Los gráficos y los códigos de barras se dibujan con código propio |
 
 ## Límites de Google
 
@@ -28,11 +28,33 @@ Verificados en la documentación oficial el 28/12/2026. Google puede cambiarlos.
 | [API de Sheets: 60 escrituras por minuto por usuario](https://developers.google.com/sheets/api/limits) | Todas las empresas comparten el cupo, porque ejecuta una sola cuenta | Una escritura por operación y reintento con espera |
 | [30 ejecuciones simultáneas por usuario](https://developers.google.com/apps-script/guides/services/quotas) y 6 minutos por ejecución | Ídem: cupo compartido | Operaciones cortas |
 | Bloqueo único por script | Las escrituras de todas las empresas hacen fila | Espera de hasta 20 s y luego aviso "reintentá" |
+| [La cámara no llega](https://discuss.google.dev/t/camera-permission-in-web-app/333827) al marco donde Google muestra la aplicación (reportado desde febrero de 2026) | No hay lector en vivo dentro de la página | Ver "Escáner" |
 | Cada lectura recorre la hoja completa | Se vuelve lento con el historial | Saldos guardados; ver evolución |
 
 **Alcance razonable (estimación, sin medir):** pocas empresas chicas y decenas de miles de movimientos cada una. Medir tiempos reales en el primer mes.
 
 **Evolución:** 1) archivar años cerrados en otra planilla; 2) una implementación por cliente, con su propio cupo; 3) pasar los datos a Firestore o PostgreSQL. Solo cambia `Datos.js`: las reglas no conocen Sheets.
+
+## Escáner
+
+| Orden | Medio | Cuándo |
+|---|---|---|
+| 1 | Cámara en la misma pantalla | Si el navegador informa que está permitida |
+| 2 | Cámara en la página auxiliar | Si `RECURSOS_URL` está configurada |
+| 3 | Foto del código, lector USB o teclado | Siempre |
+
+La página auxiliar y RUNO se hablan con `postMessage`. RUNO acepta mensajes solo de la ventana que abrió, desde ese origen y con una clave de un solo uso; la auxiliar solo responde a `googleusercontent.com`. Lo recibido es un código, que el servidor vuelve a validar. Un código se acepta tras dos lecturas iguales seguidas.
+
+## Roles
+
+| | Super Admin | Dueño | Operador |
+|---|---|---|---|
+| Empresas, respaldos y auditoría | Sí | No | No |
+| Gestión completa de su comercio | De todos | Sí | No |
+| Ajustes y recuentos de inventario | Sí | Sí | No, y no se puede otorgar |
+| Ventas, cobros, clientes, consultas y escaneo | Sí | Sí | Sí; el dueño puede sumar o quitar permisos |
+
+El Super Admin no es una fila editable: es la cuenta de la propiedad `PLATAFORMA_EMAIL`. Todo se decide en `Api.js` y `Permisos.js`; la pantalla solo oculta.
 
 ## Funcionamiento sin conexión
 
@@ -53,12 +75,19 @@ Para soporte completo: publicar `src/web` en un hosting estático (por ejemplo F
 - **Crédito:** solo a clientes registrados. Superar el límite avisa y no bloquea.
 - **Anulaciones:** no borran; generan los movimientos opuestos, con la fecha del día en que se anula, y se admiten una sola vez. Si la venta a cuenta ya se había cobrado, queda saldo a favor.
 - **Margen:** se informa solo sobre lo vendido con costo cargado, indicando cuánto quedó afuera. No se muestra ganancia neta.
-- **Retiros:** separados de los gastos.
+- **Códigos de barras:** uno a muchos por producto. Cada lectura suma cantidad × equivalencia de la presentación. Los internos son EAN-13 con prefijo 20, reservado para uso propio.
+- **Unidad o kg:** se elige al cargar. El precio, las promociones y el stock se calculan siempre en la unidad base; el peso por pieza sale de la ficha o se indica en el momento.
+- **Ingresos:** el stock sube solo por lo recibido. Flete y combustible se reparten entre los productos por valor o por cantidad (Configuración), con suma exacta al centavo. Costo final = (importe − descuento + adicional) ÷ cantidad en unidad base. El costo del producto pasa a ser el último, el promedio ponderado o no cambia (Configuración).
+- **Anular un ingreso:** revierte stock, lotes, pagos y deuda. No vuelve atrás el costo del producto. Cerrar con faltantes no ajusta dinero.
+- **Vencimientos:** solo en los productos que lo activan. Sale primero lo que vence antes; si los lotes no alcanzan, el resto sale sin lote y no se frena la venta.
+- **Saldo insuficiente:** un egreso que deja un medio en negativo muestra disponible contra egreso y exige confirmar; queda en auditoría. Sin el permiso, se rechaza. Anular una venta no controla saldo.
+- **Aportes:** se dividen por porcentaje o importe exacto. Aportes y retiros van separados de los gastos.
+- **Baja rotación:** se vendió en el período menos de la mitad de lo que queda en stock.
 
 ## Seguridad
 
 - La empresa se resuelve desde las membresías del usuario; el identificador que envía el navegador solo elige entre las propias. El id de la planilla nunca sale del servidor.
-- El dueño de la plataforma no ve datos de una empresa desde la aplicación sin ser miembro. **Pero sí puede abrir las planillas, que están en su Drive.** Conviene dejarlo por escrito con cada cliente.
+- El Super Admin entra a todas las empresas y sus acciones quedan auditadas. Además, las planillas están en su Drive. Conviene dejarlo por escrito con cada cliente.
 - La sesión se guarda en el navegador: quien use ese dispositivo desbloqueado entra. Usar **Salir** en equipos compartidos.
 - Desactivar un usuario corta su acceso en el acto; si se edita la planilla central a mano, puede demorar un minuto.
 - Los textos se graban como texto: Sheets no los ejecuta como fórmula.
@@ -67,9 +96,6 @@ Para soporte completo: publicar `src/web` en un hosting estático (por ejemplo F
 
 El esquema crece agregando hojas o columnas al final, sin migrar datos.
 
-| Fase | Hojas a sumar |
-|---|---|
-| 3 | Proveedores, ProductosProveedor, Compras, ComprasDetalle, Recepciones, RecepcionesDetalle, CostosAdicionales, Lotes, Sugerencias |
-| 5 | Respaldos, Integraciones, IntegracionErrores |
+**Lectura de remitos y facturas con IA (no implementada).** Punto de entrada previsto: el módulo leería la foto y armaría un borrador con la misma forma que recibe `ingresos.confirmar`; una persona lo revisa en la pantalla de Ingresos y recién ahí se guarda. Falta elegir proveedor, costo por documento y dónde guardar la clave (propiedad del script, nunca en la página).
 
 **Facturación externa:** `Ventas` ya reserva identificador externo, sistema, estado, fecha y error de sincronización; hoy nada los usa. Para conectarla falta saber: condición fiscal y punto de venta, sistema elegido y documentación de su API, credenciales y ambiente de prueba, y cuál de los dos sistemas origina la venta.

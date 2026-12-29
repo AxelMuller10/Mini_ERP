@@ -1,0 +1,236 @@
+<script>
+/* Ingresos de mercadería y proveedores: carga arriba, registro abajo, igual que Ventas. */
+const RECEPCION = { COMPLETA: ['Completa', 'bien'], PARCIAL: ['Parcial', 'ojo'], PENDIENTE: ['Sin recibir', 'ojo'], CERRADA: ['Cerrada con faltantes', ''] };
+const marcaRecepcion = (r) => h('span', { class: 'marca ' + RECEPCION[r][1] }, RECEPCION[r][0]);
+
+async function vistaIngresos(main) {
+  const carga = h('div', {});
+  main.replaceChildren(encabezado('Ingresos'), carga, h('h2', { class: 'separador' }, 'Ingresos registrados'), historialIngresos().el);
+  if (puede('ingresos.crear') && puede('productos.ver')) {
+    carga.replaceChildren(h('p', { class: 'cargando' }, 'Preparando la carga…'));
+    try { await cargarIngreso(carga); } catch (e) { if (!(e instanceof ErrorServidor)) throw e; carga.replaceChildren(errorCarga(e, () => ir('ingresos'))); }
+  }
+}
+
+async function cargarIngreso(main) {
+  const cat = await catalogo(true);
+  const proveedores = (await llamar('proveedores.listar')).filter((p) => p.estado === 'ACTIVO');
+  const lineas = [], adicionales = [];
+  const datos = formulario([
+    { k: 'proveedorId', t: 'Proveedor', tipo: 'select', vacio: 'Ocasional', opciones: proveedores.map((p) => ({ id: p.proveedorId, nombre: p.nombre + (p.saldo > 0 ? ' (le debés ' + dinero(p.saldo) + ')' : '') })), ancho: true },
+    { k: 'proveedorNombre', t: 'Nombre del proveedor (opcional)', ancho: true }, { k: 'comprobante', t: 'Remito o factura' }, { k: 'fecha', t: 'Fecha', tipo: 'fecha', ayuda: 'Vacía = hoy' }
+  ]);
+  const ajustar = () => { datos.controles.proveedorNombre.i.closest('label').hidden = !!datos.controles.proveedorId.i.value; };
+  datos.el.addEventListener('change', () => { ajustar(); recalcular(); });
+
+  const buscador = h('input', { type: 'search', placeholder: 'Nombre, SKU, marca o código de barras', 'aria-label': 'Buscar producto', autocomplete: 'off' });
+  const resultados = h('div', { class: 'resultados' });
+  const cajaLineas = h('div', {}), cajaAdic = h('div', {});
+  const totales = h('div', { class: 'totales', 'aria-live': 'polite' });
+  const pagos = selectorPagos(() => recalcular());
+  const obs = h('textarea', { 'aria-label': 'Observaciones' });
+  const descuento = h('input', { inputmode: 'decimal', placeholder: '0', autocomplete: 'off', 'aria-label': 'Descuento del proveedor' });
+  const boton = h('button', { class: 'boton principal', type: 'button', style: 'width:100%;margin-top:.8rem;min-height:50px' }, 'Confirmar ingreso');
+
+  const buscar = () => {
+    const partes = normal(buscador.value).split(/\s+/).filter(Boolean);
+    const l = cat.productos.filter((p) => p.estado === 'ACTIVO' && partes.every((x) => normal([p.nombre, p.sku, p.marca, ...p.codigos.map((c) => c.codigo)].join(' ')).includes(x)));
+    resultados.replaceChildren(...l.slice(0, 40).map((p) => h('button', { type: 'button', onclick: () => sumarLinea(p, null, 1) }, h('b', {}, p.nombre), h('span', { class: 'chico tenue' }, 'Stock ' + numero(p.stock)), h('span', { class: 'tenue chico' }, [p.marca, p.sku].filter(Boolean).join(' · ')))),
+      l.length > 40 ? h('p', { class: 'tenue chico' }, 'Hay ' + (l.length - 40) + ' más: afiná la búsqueda.') : '',
+      l.length ? '' : h('div', { class: 'vacio' }, 'Ningún producto coincide.', puede('productos.editar') ? h('div', {}, botonera('Crear producto', () => editarProducto(null, cat, { nombre: buscador.value.trim() }, async (r) => { const n = (await llamar('productos.catalogo')).productos.find((p) => p.productoId === r.productoId); cat.productos.push(n); sumarLinea(n, null, 1); buscador.value = ''; buscar(); }))) : null));
+  };
+  buscador.addEventListener('input', buscar);
+  buscador.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    const texto = buscador.value.trim();
+    const primero = buscarCodigo(cat, texto) ? null : resultados.querySelector(':scope > button');
+    if (primero) primero.click(); else if (/^\S*\d{6,}\S*$/.test(texto) || buscarCodigo(cat, texto)) { const x = leido(texto); if (!x.ok) avisar(x.titulo + '. ' + x.texto, true); vincularFaltantes(); }
+    buscador.value = ''; buscar();
+  });
+
+  const faltantes = [];
+  function leido(codigo) {
+    const x = buscarCodigo(cat, codigo);
+    if (!x) { const c = codigoNormal_(codigo); if (!faltantes.includes(c)) faltantes.push(c); return { ok: false, titulo: 'Código sin registrar', texto: c + '. Al terminar vas a poder vincularlo.' }; }
+    if (x.p.estado !== 'ACTIVO') return { ok: false, titulo: x.p.nombre, texto: 'El producto está inactivo.' };
+    const l = sumarLinea(x.p, x.presentacionId, x.cantidad);
+    return { ok: true, titulo: describirProducto(x.p), texto: 'Cantidad: ' + numero(l.cantidad) + ' ' + nombrePresentacion(x.p, x.presentacionId) };
+  }
+  function vincularFaltantes() {
+    const c = faltantes.shift();
+    if (c) vincularCodigo(cat, c, () => { const x = leido(c); if (!x.ok) avisar(x.titulo + ': ' + x.texto, true); buscar(); vincularFaltantes(); });
+  }
+  const bEscanear = botonera('Escanear código', () => { escanear(leido).addEventListener('close', vincularFaltantes); }, 'principal');
+
+  function sumarLinea(p, presentacionId, cantidad) {
+    let l = lineas.find((x) => x.p === p && x.presentacionId === presentacionId);
+    if (l) l.cantidad = redondear((l.cantidad || 0) + cantidad, 3);
+    else { l = { p, presentacionId, cantidad, peso: null, costo: null, recibida: null, lote: '', vencimiento: '' }; lineas.push(l); }
+    pintarLineas();
+    return l;
+  }
+
+  const entrada = (etiqueta, valor, fn, attrs = {}) => {
+    const i = h('input', { inputmode: 'decimal', autocomplete: 'off', value: escribirNumero(valor), ...attrs });
+    i.addEventListener('input', () => { fn(leerNumero(i.value)); recalcular(); });
+    i.addEventListener('blur', () => normalizarCampo(i));
+    return h('label', { class: 'campo' }, h('span', {}, etiqueta), i);
+  };
+
+  function pintarLineas() {
+    cajaLineas.replaceChildren(...(lineas.length ? lineas.map((l) => {
+      const { pres, campoPeso } = selectorUnidad(l, false, () => recalcular());
+      l.neto = h('b', { class: 'num', style: 'flex:none' });
+      l.nota = h('span', { class: 'chico tenue' });
+      const lote = h('input', { value: l.lote, autocomplete: 'off' }), vence = h('input', { type: 'date', value: l.vencimiento });
+      lote.addEventListener('input', () => { l.lote = lote.value; }); vence.addEventListener('input', () => { l.vencimiento = vence.value; });
+      return h('div', { class: 'linea' }, h('div', { class: 'arriba' }, h('b', {}, describirProducto(l.p)), l.neto),
+        h('div', { class: 'tres' }, entrada('Cantidad', l.cantidad, (n) => { l.cantidad = n; }), h('label', { class: 'campo' }, h('span', {}, 'Unidad'), pres), entrada('Costo de cada una', l.costo, (n) => { l.costo = n; }, { placeholder: 'Sin dato' })), campoPeso,
+        l.p.controlaVencimiento ? h('div', { class: 'tres' }, h('label', { class: 'campo' }, h('span', {}, 'Vencimiento *'), vence), h('label', { class: 'campo' }, h('span', {}, 'Lote'), lote)) : null,
+        h('details', l.recibida === null ? {} : { open: true }, h('summary', {}, 'Llegó menos de lo comprado'), entrada('Cantidad recibida ahora', l.recibida, (n) => { l.recibida = n; }, { placeholder: 'Todo' })),
+        h('div', { class: 'arriba' }, l.nota, h('button', { class: 'boton simple mal', type: 'button', style: 'margin-left:auto;min-height:32px;padding-block:0', onclick: () => { lineas.splice(lineas.indexOf(l), 1); pintarLineas(); } }, 'Quitar')));
+    }) : [h('div', { class: 'vacio' }, 'Buscá un producto y tocalo, o escaneá su código.')]));
+    recalcular();
+  }
+
+  function sumarAdicional() {
+    const a = { concepto: h('input', { 'aria-label': 'Concepto', placeholder: 'Flete, combustible…', value: adicionales.length ? '' : 'Flete' }), importe: h('input', { inputmode: 'decimal', 'aria-label': 'Importe del gasto adicional', autocomplete: 'off' }) };
+    adicionales.push(a);
+    a.importe.addEventListener('input', recalcular); a.importe.addEventListener('blur', () => normalizarCampo(a.importe));
+    const el = h('div', { class: 'pago' }, a.concepto, a.importe, h('button', { class: 'cerrar', type: 'button', 'aria-label': 'Quitar gasto adicional', onclick: () => { adicionales.splice(adicionales.indexOf(a), 1); el.remove(); recalcular(); } }, '×'));
+    cajaAdic.append(el);
+    a.importe.focus();
+  }
+
+  function calcular() {
+    let valido = lineas.length > 0;
+    let subtotal = 0;
+    lineas.forEach((l) => {
+      const f = factorLinea(l);
+      l.base = redondear((l.cantidad || 0) * f, 3);
+      if (!(l.cantidad > 0) || !l.base || Number.isNaN(l.costo) || l.costo < 0 || Number.isNaN(l.peso) || Number.isNaN(l.recibida) || l.recibida < 0 || l.recibida > l.cantidad) valido = false;
+      l.importe = l.costo > 0 && l.cantidad > 0 ? Math.round(redondear(100 * l.costo * l.cantidad, 4)) : 0;
+      subtotal += l.importe;
+    });
+    const dto = leerNumero(descuento.value) || 0;
+    const extra = adicionales.reduce((a, x) => { const n = leerNumero(x.importe.value); if (Number.isNaN(n) || n < 0) valido = false; return a + cent(n || 0); }, 0);
+    if (Number.isNaN(leerNumero(descuento.value)) || dto < 0 || cent(dto) > subtotal) valido = false;
+    return { subtotal, descuento: cent(dto), extra, total: subtotal - cent(dto) + extra, valido };
+  }
+
+  function recalcular() {
+    const c = calcular();
+    lineas.forEach((l) => {
+      l.neto.textContent = l.costo === null ? 'Sin costo' : dinero(l.importe / 100);
+      l.nota.textContent = 'Suma al stock ' + cantidadDe(l.base, l.p.unidadBase) + (l.recibida !== null && !Number.isNaN(l.recibida) ? ' al completarse' : '') + (typeof l.p.costo === 'number' ? ' · último costo ' + dinero(l.p.costo) : '');
+    });
+    pagos.proponer(c.total);
+    const resta = c.total - pagos.pagado();
+    const prov = datos.controles.proveedorId.i.value;
+    const f = (t, v, clase) => h('div', { class: clase }, h('span', {}, t), h('span', {}, v));
+    totales.replaceChildren(...[c.descuento || c.extra ? f('Productos', dinero(c.subtotal / 100)) : '', c.descuento ? f('Descuento', '− ' + dinero(c.descuento / 100)) : '', c.extra ? f('Gastos adicionales', dinero(c.extra / 100)) : '', f('Total', dinero(c.total / 100), 'total'),
+      resta > 0 && lineas.length ? f(prov ? 'Queda a deber' : 'Falta pagar: elegí un proveedor registrado para dejar deuda', dinero(resta / 100), 'mal') : '', resta < 0 ? f('Pagos de más', dinero(-resta / 100), 'mal') : ''].filter(Boolean));
+    boton.disabled = !c.valido || (resta > 0 && !prov) || resta < 0;
+  }
+  descuento.addEventListener('input', recalcular);
+
+  boton.addEventListener('click', () => ocupar(boton, async () => {
+    const c = calcular();
+    const falta = lineas.find((l) => l.p.controlaVencimiento && !l.vencimiento && l.recibida !== 0);
+    if (falta) throw new ErrorCampo('Indicá el vencimiento de ' + falta.p.nombre + '.');
+    const sinCosto = lineas.filter((l) => l.costo === null).length;
+    if (sinCosto && !(await confirmar('Productos sin costo', sinCosto + (sinCosto === 1 ? ' producto no tiene' : ' productos no tienen') + ' costo. Suman stock, pero no actualizan el costo y sus márgenes quedarán incompletos.', 'Confirmar sin costo'))) return;
+    const r = await escribir('ingresos.confirmar', {
+      ...datos.leer(), descuento: c.descuento / 100, pagos: pagos.validos(), observaciones: obs.value.trim() || null,
+      adicionales: adicionales.filter((a) => leerNumero(a.importe.value)).map((a) => ({ concepto: a.concepto.value.trim(), importe: leerNumero(a.importe.value) })),
+      items: lineas.map((l) => ({ productoId: l.p.productoId, presentacionId: l.presentacionId, pesoUnidad: l.presentacionId === 'alt' ? pesoDe(l) : null, cantidad: l.cantidad, recibida: l.recibida, costoUnitario: l.costo, lote: l.lote.trim() || null, vencimiento: l.vencimiento || null }))
+    }, 'Ingreso por ' + dinero(c.total / 100));
+    avisar('Ingreso ' + r.numero + ' registrado.');
+    await ir('ingresos');
+    mostrarIngreso_(r.ingresoId);
+  }));
+
+  main.replaceChildren(h('div', { class: 'venta' },
+    h('div', { class: 'columna' }, h('section', { class: 'panel' }, h('h2', { class: 'paso' }, '1. Proveedor'), datos.el),
+      h('section', { class: 'panel' }, h('h2', { class: 'paso' }, '2. Productos'), h('div', { class: 'buscar' }, buscador, bEscanear), resultados)),
+    h('section', { class: 'panel' }, h('h2', { class: 'paso' }, '3. Detalle y pago'), cajaLineas,
+      h('div', { class: 'seccion' }, h('h2', {}, 'Gastos adicionales'), h('p', { class: 'tenue chico' }, 'Flete o combustible de esta compra: se reparten en el costo de los productos según ' + (E.config.compras.distribucion === 'VALOR' ? 'su valor.' : 'su cantidad.')), cajaAdic, botonera('Agregar gasto', sumarAdicional, 'simple')),
+      h('details', {}, h('summary', {}, 'Descuento y observaciones'), h('label', { class: 'campo' }, h('span', {}, 'Descuento del proveedor ($)'), descuento), h('label', { class: 'campo', style: 'margin-top:.6rem' }, h('span', {}, 'Observaciones'), obs)),
+      h('div', { class: 'seccion' }, h('h2', {}, 'Pagos'), pagos.el, botonera('Agregar otro medio', () => pagos.otro(calcular().total), 'simple'), botonera('Dejar todo a deber', () => pagos.vaciar(), 'simple')),
+      totales, boton)));
+  ajustar(); buscar(); pintarLineas();
+}
+
+function historialIngresos() {
+  const l = listado('ingresos.listar', [...FILTRO_FECHAS, { k: 'q', t: 'Número, proveedor o remito' }, { k: 'estado', t: 'Estado', tipo: 'select', vacio: 'Todos', opciones: [{ id: 'CONFIRMADO', nombre: 'Confirmados' }, { id: 'ANULADO', nombre: 'Anulados' }] },
+    { k: 'recepcion', t: 'Recepción', tipo: 'select', vacio: 'Todas', opciones: [{ id: 'PENDIENTE', nombre: 'Falta recibir' }, { id: 'COMPLETA', nombre: 'Completa' }, { id: 'CERRADA', nombre: 'Cerrada con faltantes' }] }], (r) => [
+    r.total ? h('p', { class: 'tenue' }, 'Ingresos vigentes: ' + r.totales.ingresos + ' por ' + dinero(r.totales.total) + '. Comprado a deber: ' + dinero(r.totales.pendiente) + '.') : null,
+    tabla([{ t: 'Ingreso', v: (i) => ['N.º ' + i.numero + ' ', i.estado === 'ANULADO' ? h('span', { class: 'marca mal' }, 'Anulado') : ''] }, { t: 'Fecha', v: (i) => fecha(i.fecha) }, { t: 'Proveedor', v: (i) => i.proveedorNombre }, { t: 'Remito o factura', v: (i) => i.comprobante || '' }, { t: 'Registró', v: (i) => i.usuarioNombre },
+      { t: 'Recepción', v: (i) => marcaRecepcion(i.recepcion) }, { t: 'A deber', der: true, v: (i) => (i.pendiente ? dinero(i.pendiente) : '') }, { t: 'Total', der: true, v: (i) => dinero(i.total) }],
+    r.filas, { clic: (i) => mostrarIngreso_(i.ingresoId, () => l.cargar(r.pagina)), clase: (i) => (i.estado === 'ANULADO' ? 'tachado' : ''), vacio: 'No hay ingresos con esos filtros.' })], 'Ingresos');
+  return l;
+}
+
+async function mostrarIngreso_(ingresoId, luego = () => ir('ingresos')) {
+  let r;
+  try { r = await llamar('ingresos.detalle', { ingresoId }); } catch (e) { return avisar(e.message, true); }
+  const i = r.ingreso;
+  const base = (d, n) => cantidadDe(n, d.unidadBase);
+  const armar = () => h('div', { class: 'comprobante' }, h('h2', {}, E.config.empresa.nombreComercial), h('div', { class: 'leyenda' }, i.estado === 'ANULADO' ? 'INGRESO ANULADO' : 'REGISTRO INTERNO DE INGRESO · NO FISCAL'),
+    h('p', {}, h('b', {}, 'Ingreso N.º ' + i.numero), ' · ' + fecha(i.fecha), h('br'), 'Proveedor: ' + i.proveedorNombre, i.comprobante ? [h('br'), 'Remito o factura: ' + i.comprobante] : null, h('br'), 'Registró: ' + i.usuarioNombre, h('br'), 'Recepción: ', marcaRecepcion(i.recepcion)),
+    tabla([{ t: 'Producto', v: (d) => d.productoNombre }, { t: 'Comprado', der: true, v: (d) => numero(d.cantidad) + ' ' + d.presentacionNombre }, { t: 'Recibido', der: true, v: (d) => base(d, d.recibidaBase) }, { t: 'Falta', der: true, v: (d) => (d.faltaBase ? base(d, d.faltaBase) : '') }, { t: 'Importe', der: true, v: (d) => (d.costoUnitario === null ? 'Sin costo' : dinero(d.importe)) },
+      { t: 'Costo final por unidad base', der: true, v: (d) => dinero(d.costoFinalBase) }], r.lineas),
+    h('div', { class: 'totales' }, i.descuento ? h('div', {}, h('span', {}, 'Descuento'), h('span', {}, '− ' + dinero(i.descuento))) : null, i.adicionalesDetalle.map((a) => h('div', {}, h('span', {}, a.concepto), h('span', {}, dinero(a.importe)))),
+      h('div', { class: 'total' }, h('span', {}, 'Total'), h('span', {}, dinero(i.total))), r.pagos.map((p) => h('div', {}, h('span', {}, p.medio), h('span', {}, dinero(p.importe)))), i.pendiente ? h('div', {}, h('b', {}, 'Quedó a deber'), h('b', {}, dinero(i.pendiente))) : null),
+    r.recepciones.length > 1 || r.recepciones.some((x) => x.vencimiento) ? [h('h2', { class: 'seccion' }, 'Recepciones'), tabla([{ t: 'Producto', v: (x) => x.producto }, { t: 'Fecha', v: (x) => fecha(x.fecha) }, { t: 'Cantidad base', der: true, v: (x) => numero(x.cantidadBase) }, { t: 'Lote', v: (x) => x.lote || '' }, { t: 'Vence', v: (x) => fecha(x.vencimiento) }, { t: 'Recibió', v: (x) => x.usuario }], r.recepciones)] : null,
+    i.observaciones ? h('p', {}, 'Observaciones: ' + i.observaciones) : null, i.estado === 'ANULADO' ? h('p', { class: 'mal' }, 'Anulado por ' + i.anuladaPorNombre + '. Motivo: ' + i.anulacionMotivo) : null, pieRuno());
+  const vigente = i.estado === 'CONFIRMADO';
+  const d = dialogo('Ingreso N.º ' + i.numero, armar(), [
+    vigente && puede('ingresos.anular') ? botonera('Anular ingreso', () => { d.close(); pedirAnulacion('el ingreso N.º ' + i.numero, 'ingresos.anular', i.ingresoId, luego); }, 'peligro') : null, botonera('Imprimir', () => imprimir(armar())),
+    vigente && puede('ingresos.crear') && r.lineas.some((x) => x.faltaBase > 0) ? botonera('Recibir lo que falta', () => { d.close(); recibirFaltante(r, () => { luego(); mostrarIngreso_(ingresoId, luego); }); }, 'principal') : null].filter(Boolean));
+}
+
+function recibirFaltante(r, luego) {
+  const filas = r.lineas.filter((d) => d.faltaBase > 0).map((d) => ({ d, i: h('input', { inputmode: 'decimal', autocomplete: 'off', style: 'max-width:130px;text-align:right', value: escribirNumero(d.faltaBase), 'aria-label': 'Recibido de ' + d.productoNombre }), v: d.controlaVencimiento ? h('input', { type: 'date', 'aria-label': 'Vencimiento de ' + d.productoNombre }) : '', l: d.controlaVencimiento ? h('input', { 'aria-label': 'Lote de ' + d.productoNombre }) : '' }));
+  dialogoGuardar('Recibir ingreso N.º ' + r.ingreso.numero, [{ k: 'cancelarResto', t: 'Lo que falte después de esto no va a llegar: cerrar el ingreso', tipo: 'casilla' }], {}, 'ingresos.recibir', (v) => {
+    const items = filas.map((f) => ({ detalleId: f.d.detalleId, cantidadBase: leerNumero(f.i.value), vencimiento: (f.v && f.v.value) || null, lote: (f.l && f.l.value.trim()) || null })).filter((x) => x.cantidadBase);
+    if (items.some((x) => Number.isNaN(x.cantidadBase))) throw new ErrorCampo('Hay cantidades que no son números.');
+    return { ingresoId: r.ingreso.ingresoId, items, ...v };
+  }, () => 'Recepción del ingreso ' + r.ingreso.numero, luego, [tabla([{ t: 'Producto', v: (f) => f.d.productoNombre }, { t: 'Falta', der: true, v: (f) => cantidadDe(f.d.faltaBase, f.d.unidadBase) }, { t: 'Llegó (unidad base)', der: true, v: (f) => f.i }, filas.some((f) => f.v) ? { t: 'Vence', v: (f) => f.v } : null, filas.some((f) => f.v) ? { t: 'Lote', v: (f) => f.l } : null], filas),
+    h('p', { class: 'tenue chico' }, 'Cerrar con faltantes no cambia lo pagado ni la deuda: si el proveedor devuelve dinero, acordalo y registralo aparte.')]);
+}
+
+/* ---- Proveedores ---- */
+async function vistaProveedores(main) {
+  const todos = await llamar('proveedores.listar');
+  const f = formulario([{ k: 'q', t: 'Buscar' }, { k: 'ver', t: 'Mostrar', tipo: 'select', opciones: [{ id: 'ACTIVO', nombre: 'Activos' }, { id: 'DEUDA', nombre: 'Con deuda' }, { id: 'INACTIVO', nombre: 'Inactivos' }] }]);
+  const lugar = h('div', {});
+  let t = null;
+  const pintar = () => {
+    const x = f.leer();
+    const l = todos.filter((p) => (x.ver === 'DEUDA' ? p.saldo > 0 : p.estado === x.ver) && normal([p.nombre, p.cuit, p.telefono].join(' ')).includes(normal(x.q)));
+    t = tabla([{ t: 'Proveedor', orden: (p) => p.nombre, v: (p) => p.nombre }, { t: 'CUIT', v: (p) => p.cuit || '' }, { t: 'Teléfono', v: (p) => p.telefono || '' }, { t: 'Le debés', der: true, orden: (p) => p.saldo, v: (p) => (p.saldo < 0 ? 'A favor ' + dinero(-p.saldo) : dinero(p.saldo)) }], l, { clic: (p) => verProveedor(p.proveedorId), vacio: todos.length ? 'Ningún proveedor coincide.' : 'Todavía no hay proveedores registrados.' });
+    lugar.replaceChildren(h('p', { class: 'tenue' }, l.length + ' proveedores. Deuda total: ' + dinero(l.reduce((a, p) => a + cent(Math.max(0, p.saldo)), 0) / 100) + '.'), t);
+  };
+  f.el.addEventListener('input', pintar); pintar();
+  main.replaceChildren(encabezado('Proveedores', puede('ingresos.crear') && botonera('Nuevo proveedor', () => editarProveedor(null), 'principal')), h('section', { class: 'panel' }, f.el, lugar, exportarTabla('Proveedores', () => t)));
+}
+
+function editarProveedor(p) {
+  dialogoGuardar(p ? 'Editar proveedor' : 'Nuevo proveedor', [{ k: 'nombre', t: 'Nombre o razón social', obligatorio: true, ancho: true }, { k: 'cuit', t: 'CUIT' }, { k: 'telefono', t: 'Teléfono' }, { k: 'email', t: 'Correo', tipo: 'email' }, { k: 'direccion', t: 'Dirección' }, { k: 'observaciones', t: 'Observaciones', tipo: 'area' }, { k: 'activo', t: 'Proveedor activo', tipo: 'casilla' }],
+    p ? { ...p, activo: p.estado === 'ACTIVO' } : { activo: true }, 'proveedores.guardar', ({ activo, ...v }) => ({ ...v, estado: activo ? 'ACTIVO' : 'INACTIVO', proveedorId: p ? p.proveedorId : null, version: p ? p.version : null }), (v) => 'Proveedor ' + v.nombre, () => ir('proveedores'));
+}
+
+async function verProveedor(proveedorId, pagina = 1) {
+  let r;
+  try { r = await llamar('proveedores.cuenta', { proveedorId, pagina }); } catch (e) { return avisar(e.message, true); }
+  const p = r.proveedor;
+  const volver = () => { ir('proveedores'); verProveedor(proveedorId); };
+  const T = { CARGO: 'Compra a deber', PAGO: 'Pago', ANULACION_CARGO: 'Anulación de compra', ANULACION_PAGO: 'Anulación de pago' };
+  const d = dialogo(p.nombre, [h('div', { class: 'totales', style: 'border:0;margin:0;padding:0 0 .8rem' }, h('div', { class: 'total' }, h('span', {}, p.saldo < 0 ? 'Saldo a tu favor' : 'Le debés'), h('span', { class: p.saldo > 0 ? 'mal' : '' }, dinero(Math.abs(p.saldo))))),
+    tabla([{ t: 'Movimiento', v: (m) => T[m.tipo] || m.tipo }, { t: 'Fecha', v: (m) => fecha(m.fecha) }, { t: 'Detalle', v: (m) => m.detalle || '' }, { t: 'Importe', der: true, v: (m) => (m.importe > 0 ? '+' : '−') + ' ' + dinero(Math.abs(m.importe)) }, { t: 'Saldo', der: true, v: (m) => dinero(m.saldoPosterior) },
+      puede('ingresos.anular') ? { t: '', v: (m) => (m.tipo === 'PAGO' && !m.anulado ? botonera('Anular', () => { d.close(); pedirAnulacion('el pago a ' + p.nombre, 'proveedores.anularPago', m.refId, volver); }, 'simple mal') : '') } : null], r.filas, { vacio: 'Sin movimientos. Se registran al comprar a deber.' }),
+    r.paginas > 1 ? h('div', { class: 'paginas' }, pagina > 1 ? botonera('Más recientes', () => { d.close(); verProveedor(proveedorId, pagina - 1); }) : null, pagina < r.paginas ? botonera('Anteriores', () => { d.close(); verProveedor(proveedorId, pagina + 1); }) : null) : null],
+  [puede('ingresos.crear') ? botonera('Editar datos', () => { d.close(); editarProveedor(p); }) : null, puede('proveedores.pagar') ? botonera('Registrar pago', () => { d.close(); dialogoGuardar('Pago a ' + p.nombre, [{ k: 'medioId', t: 'Sale de', tipo: 'select', opciones: activos('mediosPago') }, { k: 'importe', t: 'Importe', tipo: 'numero', obligatorio: true }, { k: 'observaciones', t: 'Observaciones', ancho: true }], { importe: p.saldo > 0 ? p.saldo : null }, 'proveedores.pagar', (v) => ({ proveedorId, observaciones: v.observaciones, pagos: [{ medioId: v.medioId, importe: v.importe }] }), () => 'Pago a ' + p.nombre, volver); }, 'principal') : null].filter(Boolean));
+}
+</script>
