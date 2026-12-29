@@ -99,7 +99,7 @@ function kpis_(ctx, datos) {
   }
   const lista = (o, clave) => Object.keys(o).map((k) => ({ nombre: clave ? clave(k) : k, importe: pesos_(o[k]) })).sort((a, b) => b.importe - a.importe);
 
-  const alertas = activos.map((p) => { const s = stockDe(p); return { producto: nombre(p), stock: s ? s.cantidad : 0, situacion: situacionStock_(p, s ? s.cantidad : 0, s ? ctx.config.inventario.umbralGeneral : null) }; })
+  const alertas = activos.map((p) => { const s = stockDe(p); return { producto: nombre(p), stock: s ? s.cantidad : 0, situacion: situacionStock_(s ? s.cantidad : 0, reposicion_(ctx, p).punto) }; })
     .filter((a) => a.situacion === 'NEGATIVO' || a.situacion === 'CRITICO').sort((a, b) => a.stock - b.stock);
 
   const cantidadVentas = Object.keys(conVenta).length;

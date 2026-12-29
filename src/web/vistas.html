@@ -38,7 +38,7 @@ async function vistaInicio(main) {
   if (r.stock && r.stock.productos) {
     const alertas = [...r.stock.negativos, ...r.stock.criticos];
     n.push(h('section', { class: 'panel' }, h('h2', {}, 'Stock para revisar'),
-      tabla([{ t: 'Producto', v: (a) => a.nombre }, { t: 'Situación', v: (a) => marcaStock(a.situacion) }, { t: 'Stock', der: true, v: (a) => numero(a.stock) }], alertas.slice(0, 15), { vacio: 'No hay productos en negativo ni por debajo de su punto de reposición.' }),
+      tabla([{ t: 'Producto', v: (a) => a.nombre }, { t: 'Situación', v: (a) => marcaStock(a.situacion) }, { t: 'Stock', der: true, v: (a) => numero(a.stock) }], alertas.slice(0, 15), { vacio: 'No hay productos en negativo ni por debajo de su punto de reposición.' }), r.stock.criticos.length && puedeVer('reponer') ? h('div', { style: 'margin-top:.7rem' }, botonera('Armar pedidos', () => ir('reponer'))) : null,
       alertas.length > 15 ? h('p', { class: 'tenue' }, 'Y ' + (alertas.length - 15) + ' más en Inventarios.') : null,
       h('p', { class: 'tenue chico' }, r.stock.sinContar ? 'Productos sin recuento inicial: ' + r.stock.sinContar + '. ' : '', r.stock.sinPrecio ? 'Sin precio de venta: ' + r.stock.sinPrecio + '.' : '')));
   }
@@ -53,19 +53,19 @@ async function vistaProductos(main) {
   const cat = await catalogo(true);
   const nombreCat = Object.fromEntries(cat.categorias.map((c) => [c.categoriaId, c.nombre]));
   const f = formulario([{ k: 'q', t: 'Buscar' }, { k: 'categoriaId', t: 'Categoría', tipo: 'select', vacio: 'Todas', opciones: cat.categorias.map((c) => ({ id: c.categoriaId, nombre: c.nombre })) },
-    { k: 'ver', t: 'Mostrar', tipo: 'select', opciones: [{ id: 'ACTIVO', nombre: 'Activos' }, { id: 'NEGATIVO', nombre: 'Stock negativo' }, { id: 'CRITICO', nombre: 'Para reponer' }, { id: 'SIN_PRECIO', nombre: 'Sin precio' }, { id: 'REVISAR', nombre: 'A revisar' }, { id: 'SIN_CODIGO', nombre: 'Sin código de barras' }, { id: 'CON_CODIGO', nombre: 'Con código de barras' }, { id: 'INACTIVO', nombre: 'Inactivos' }] }]);
+    { k: 'ver', t: 'Mostrar', tipo: 'select', opciones: [{ id: 'ACTIVO', nombre: 'Activos' }, { id: 'NEGATIVO', nombre: 'Stock negativo' }, { id: 'CRITICO', nombre: 'Para reponer' }, { id: 'SIN_PRECIO', nombre: 'Sin precio' }, cat.proveedores.length ? { id: 'SIN_PROVEEDOR', nombre: 'Sin proveedor' } : null, { id: 'REVISAR', nombre: 'A revisar' }, { id: 'SIN_CODIGO', nombre: 'Sin código de barras' }, { id: 'CON_CODIGO', nombre: 'Con código de barras' }, { id: 'INACTIVO', nombre: 'Inactivos' }].filter(Boolean) }]);
   const lugar = h('div', {});
   let tope = 100, l = [];
   const pintar = () => {
     const x = f.leer();
     const partes = normal(x.q).split(/\s+/).filter(Boolean);
     l = cat.productos.filter((p) => (!x.categoriaId || p.categoriaId === x.categoriaId) && partes.every((t) => normal([p.nombre, p.marca, p.sku, ...p.codigos.map((c) => c.codigo)].join(' ')).includes(t)) &&
-      (x.ver === 'ACTIVO' || x.ver === 'INACTIVO' ? p.estado === x.ver : p.estado === 'ACTIVO' && (x.ver === 'SIN_PRECIO' ? p.precio === null && !p.presentaciones.some((y) => y.precio !== null) : x.ver === 'REVISAR' ? p.revisar : x.ver === 'SIN_CODIGO' ? !p.codigos.length : x.ver === 'CON_CODIGO' ? p.codigos.length : p.situacion === x.ver)));
+      (x.ver === 'ACTIVO' || x.ver === 'INACTIVO' ? p.estado === x.ver : p.estado === 'ACTIVO' && (x.ver === 'SIN_PRECIO' ? p.precio === null && !p.presentaciones.some((y) => y.precio !== null) : x.ver === 'REVISAR' ? p.revisar : x.ver === 'SIN_PROVEEDOR' ? !p.proveedorId : x.ver === 'SIN_CODIGO' ? !p.codigos.length : x.ver === 'CON_CODIGO' ? p.codigos.length : p.situacion === x.ver)));
     lugar.replaceChildren(h('p', { class: 'tenue' }, l.length + ' productos'), armar(l.slice(0, tope)),
     l.length > tope ? h('div', { class: 'paginas' }, botonera('Mostrar más', () => { tope += 100; pintar(); })) : '');
   };
   const armar = (filas) => tabla([
-      { t: 'Producto', orden: (p) => p.nombre, v: (p) => [p.nombre, p.marca ? h('span', { class: 'tenue' }, ' · ' + p.marca) : '', p.revisar ? [' ', h('span', { class: 'marca ojo' }, 'A revisar')] : ''] }, { t: 'Categoría', orden: (p) => nombreCat[p.categoriaId], v: (p) => nombreCat[p.categoriaId] || '' }, { t: 'Código de barras', v: columnaCodigo },
+      { t: 'Producto', orden: (p) => p.nombre, v: (p) => [p.nombre, p.marca ? h('span', { class: 'tenue' }, ' · ' + p.marca) : '', p.revisar ? [' ', h('span', { class: 'marca ojo' }, 'A revisar')] : ''] }, { t: 'Categoría', orden: (p) => nombreCat[p.categoriaId], v: (p) => nombreCat[p.categoriaId] || '' }, cat.proveedores.length ? { t: 'Proveedor', orden: (p) => (proveedorDe(cat, p) || {}).nombre, v: (p) => (proveedorDe(cat, p) || { nombre: '' }).nombre } : null, { t: 'Código de barras', v: columnaCodigo },
       { t: 'Precio', der: true, orden: (p) => p.precio, v: (p) => { const y = p.presentaciones.find((z) => z.precio !== null && z.estado === 'ACTIVO'); return p.precio === null && y ? dinero(y.precio) + ' / ' + y.nombre : dinero(p.precio); } },
       puede('costos.ver') ? { t: 'Costo', der: true, orden: (p) => p.costo, v: (p) => dinero(p.costo) } : null,
       { t: 'Stock', der: true, orden: (p) => p.stock, v: (p) => [marcaStock(p.situacion), ' ' + numero(p.stock)] }
@@ -73,7 +73,7 @@ async function vistaProductos(main) {
   f.el.addEventListener('input', pintar);
   pintar();
   main.replaceChildren(encabezado('Productos',
-    puede('productos.editar') && [botonera('Categorías', () => verCategorias(cat)), botonera('Importar', () => ir('importar'))], puede('codigos.vincular') && botonera('Etiquetas', () => ir('etiquetas')), puede('promociones.editar') && botonera('Promociones', () => ir('promociones')),
+    puede('productos.editar') && [botonera('Categorías', () => verCategorias(cat)), botonera('Proveedores', () => ir('asignar')), botonera('Importar', () => ir('importar'))], puede('codigos.vincular') && botonera('Etiquetas', () => ir('etiquetas')), puede('promociones.editar') && botonera('Promociones', () => ir('promociones')),
      puede('productos.editar') && botonera('Nuevo producto', () => editarProducto(null, cat), 'principal')), h('section', { class: 'panel' }, f.el, lugar, exportarTabla('Productos', () => armar(l))));
 }
 
@@ -87,7 +87,7 @@ function verProducto(p, cat, volverA = 'productos') {
   const u = E.config.unidades.find((x) => x.id === p.unidadBase);
   const dato = (t, v) => h('div', {}, h('span', { class: 'tenue chico' }, t), h('div', {}, v || '—'));
   const d = dialogo(p.nombre, [p.revisar ? h('div', { class: 'aviso' }, h('span', {}, h('b', {}, 'A revisar: '), p.revisar)) : null, h('div', { class: 'grilla' }, dato('SKU', p.sku), dato('Marca', p.marca), dato('Unidad base', u && u.nombre), dato('Precio', dinero(p.precio)), puede('costos.ver') ? dato('Costo', dinero(p.costo)) : null,
-    dato('Stock', numero(p.stock)), dato('Avisa en', numero(umbralDe(p))), p.kgPorUnidad ? dato('Kg por unidad', numero(p.kgPorUnidad)) : null, p.controlaVencimiento ? dato('Vencimiento', 'Se controla por lote') : null, dato('Ubicación', p.ubicacion), dato('Descripción', p.descripcion)),
+    dato('Stock', numero(p.stock)), dato('Stock mínimo', numero(p.stockMinimo)), dato('Repone en', numero(p.repo.punto)), dato('Repone hasta', numero(p.repo.objetivo)), cat.proveedores.length ? dato('Proveedor', (proveedorDe(cat, p) || {}).nombre) : null, p.kgPorUnidad ? dato('Kg por unidad', numero(p.kgPorUnidad)) : null, p.controlaVencimiento ? dato('Vencimiento', 'Se controla por lote') : null, dato('Ubicación', p.ubicacion), dato('Descripción', p.descripcion)), h('p', { class: 'tenue chico' }, explicarReposicion(p)),
   p.presentaciones.length ? h('div', { class: 'seccion' }, h('h2', {}, 'Presentaciones'), tabla([{ t: 'Nombre', v: (x) => x.nombre }, { t: 'Equivale a', der: true, v: (x) => numero(x.factor) }, { t: 'Precio', der: true, v: (x) => (x.precio !== null ? dinero(x.precio) : p.precio !== null ? dinero(redondear(p.precio * x.factor, 2)) + ' (calculado)' : '—') }, { t: 'Estado', v: (x) => (x.estado === 'ACTIVO' ? '' : 'Inactiva') }], p.presentaciones)) : null, codigos],
   [puede('stock.ajustar') ? botonera('Ajustar stock', () => { d.close(); ajustarStock(p, volverA); }) : null, puede('productos.editar') ? botonera('Editar', () => { d.close(); editarProducto(p, cat, null, () => ir(volverA)); }, 'principal') : null].filter(Boolean));
 }
@@ -109,7 +109,8 @@ function editarProducto(p, cat, inicial, luego = () => ir('productos')) {
     { k: 'categoriaId', t: 'Categoría', tipo: 'select', vacio: 'Sin categoría', opciones: cat.categorias.filter((c) => c.estado === 'ACTIVO' || (p && p.categoriaId === c.categoriaId)).map((c) => ({ id: c.categoriaId, nombre: c.nombre })) },
     { k: 'unidadBase', t: 'Unidad base de stock', tipo: 'select', opciones: E.config.unidades.filter((u) => u.activo || (p && p.unidadBase === u.id)) },
     precios && { k: 'precio', t: 'Precio por unidad base', tipo: 'numero' }, costos && { k: 'costo', t: 'Costo por unidad base', tipo: 'numero', ayuda: 'Dejalo vacío si no lo conocés' },
-    { k: 'puntoReposicion', t: 'Punto de reposición', tipo: 'numero', ayuda: 'Avisa cuando el stock llega a este valor' }, { k: 'stockMinimo', t: 'Stock mínimo', tipo: 'numero' }, { k: 'stockSeguridad', t: 'Stock de seguridad', tipo: 'numero' }, { k: 'stockObjetivo', t: 'Stock objetivo', tipo: 'numero' },
+    { k: 'stockMinimo', t: 'Stock mínimo', tipo: 'numero', ayuda: 'Cuándo y cuánto pedir se calcula con las ventas' },
+    { k: 'proveedorId', t: 'Proveedor', tipo: 'select', vacio: 'Sin asignar', opciones: proveedoresActivos(cat, p && p.proveedorId) },
     !p && { k: 'codigoNuevo', t: 'Código de barras' }, { k: 'kgPorUnidad', t: 'Kg que pesa cada unidad', tipo: 'numero', ayuda: 'Para vender por pieza lo que se lleva por kg, o al revés' }, { k: 'ubicacion', t: 'Ubicación en depósito' },
     { k: 'revisar', t: 'A revisar', ancho: true, ayuda: 'Motivo por el que falta validarlo. Vacío = validado.' }, { k: 'controlaVencimiento', t: 'Controla vencimiento por lote', tipo: 'casilla' }, { k: 'descripcion', t: 'Descripción', tipo: 'area' }, { k: 'activo', t: 'Producto activo', tipo: 'casilla' }
   ], p ? { ...p, activo: p.estado === 'ACTIVO' } : { activo: true, ...inicial }, 'productos.guardar', (v) => {
@@ -178,7 +179,7 @@ async function vistaMovimientos(main) {
 }
 
 /* ---- Importación ---- */
-const COLUMNAS_IMP = { sku: ['sku', 'codigo'], codigo: ['codigo de barras', 'ean'], revisar: ['a revisar', 'revisar'], kgPorUnidad: ['kg por unidad', 'peso por unidad'], nombre: ['nombre', 'producto'], nuevoNombre: ['nuevo nombre'], nuevaMarca: ['nueva marca'], marca: ['marca'], categoria: ['categoria', 'rubro'], descripcion: ['descripcion', 'detalle'], unidad: ['unidad', 'unidad base'], precio: ['precio', 'precio de venta', 'precio unidad'], costo: ['costo'], presentacion: ['presentacion'], equivalencia: ['equivalencia', 'unidades por bulto'], precioPresentacion: ['precio presentacion', 'precio de la presentacion'] };
+const COLUMNAS_IMP = { sku: ['sku', 'codigo'], codigo: ['codigo de barras', 'ean'], revisar: ['a revisar', 'revisar'], kgPorUnidad: ['kg por unidad', 'peso por unidad'], stockMinimo: ['stock minimo', 'minimo'], proveedor: ['proveedor'], nombre: ['nombre', 'producto'], nuevoNombre: ['nuevo nombre'], nuevaMarca: ['nueva marca'], marca: ['marca'], categoria: ['categoria', 'rubro'], descripcion: ['descripcion', 'detalle'], unidad: ['unidad', 'unidad base'], precio: ['precio', 'precio de venta', 'precio unidad'], costo: ['costo'], presentacion: ['presentacion'], equivalencia: ['equivalencia', 'unidades por bulto'], precioPresentacion: ['precio presentacion', 'precio de la presentacion'] };
 
 /** CSV o tabla pegada desde Excel. Detecta separador y respeta comillas. */
 function leerPlanilla(texto) {
@@ -201,7 +202,7 @@ function leerPlanilla(texto) {
   if (!cab.includes('nombre')) throw new ErrorCampo('Falta la columna Nombre.');
   return { ignoradas: util[0].filter((_, i) => !cab[i]), filas: util.slice(1).map((f) => {
     const o = {};
-    cab.forEach((k, i) => { if (!k) return; const v = (f[i] || '').trim(); if (!v) return; if (['precio', 'costo', 'equivalencia', 'precioPresentacion', 'kgPorUnidad'].includes(k)) { const n = leerNumero(v); o[k] = Number.isNaN(n) ? v : n; } else o[k] = v; });
+    cab.forEach((k, i) => { if (!k) return; const v = (f[i] || '').trim(); if (!v) return; if (['precio', 'costo', 'equivalencia', 'precioPresentacion', 'kgPorUnidad', 'stockMinimo'].includes(k)) { const n = leerNumero(v); o[k] = Number.isNaN(n) ? v : n; } else o[k] = v; });
     return o;
   }) };
 }
@@ -238,7 +239,7 @@ function vistaImportar(main) {
   });
   main.replaceChildren(encabezado('Importar productos', botonera('Volver', () => ir('productos'))), h('section', { class: 'panel' },
     h('p', {}, 'Pegá la tabla copiada de Excel o Google Sheets, con títulos en la primera fila, o elegí un archivo CSV. Nada se guarda hasta que confirmes la revisión.'),
-    h('p', { class: 'tenue chico' }, 'Columnas: Nombre (obligatoria), Marca, Categoría, SKU, Código de barras, Unidad, Kg por unidad, A revisar, Precio, Costo, Descripción, Presentación, Equivalencia y Precio presentación.'), area,
+    h('p', { class: 'tenue chico' }, 'Columnas: Nombre (obligatoria), Marca, Categoría, SKU, Código de barras, Unidad, Kg por unidad, Stock mínimo, Proveedor (ya cargado), A revisar, Precio, Costo, Descripción, Presentación, Equivalencia y Precio presentación.'), area,
     h('label', { class: 'casilla' }, casilla, ' Actualizar también los productos ya cargados'),
     h('p', { class: 'tenue chico' }, 'Se reconocen por nombre y marca. Una celda vacía conserva lo que ya está; un guion en A revisar borra la nota. Para cambiar el nombre o la marca, agregá las columnas Nuevo nombre y Nueva marca: si editás las originales, entra como otro producto.'), h('div', { class: 'fila', style: 'margin-top:.8rem' }, h('div', { class: 'crece' }, archivo), b)), lugar);
 }
@@ -457,7 +458,8 @@ function vistaConfiguracion(main) {
   const archivo = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp' });
   archivo.addEventListener('change', async () => { try { logo = await reducirImagen(archivo.files[0]); pintarLogo(); } catch (e) { avisar('No se pudo leer la imagen.', true); } });
   const fv = formulario([{ k: 'descuentoMaxPorc', t: 'Descuento máximo sin permiso especial (%)', tipo: 'numero', obligatorio: true, ayuda: 'Suma del descuento por producto y el global. Con 0, solo descuenta quien tenga el permiso. Las promociones no cuentan.' }, { k: 'globalSobrePromociones', t: 'El descuento global también alcanza a promociones, combos y precios especiales', tipo: 'casilla' }], c.ventas);
-  const fi = formulario([{ k: 'umbralGeneral', t: 'Umbral general de stock bajo', tipo: 'numero', ayuda: 'Para productos contados sin umbral propio. Vacío = sin aviso.' }, { k: 'diasVencimiento', t: 'Días de aviso de vencimiento', tipo: 'numero', obligatorio: true }], c.inventario);
+  const fi = formulario([{ k: 'umbralGeneral', t: 'Stock mínimo general', tipo: 'numero', ayuda: 'Para productos contados sin uno propio ni historial de ventas. Vacío = sin aviso.' }, { k: 'diasVencimiento', t: 'Días de aviso de vencimiento', tipo: 'numero', obligatorio: true }], c.inventario);
+  const fr = formulario([{ k: 'diasEntrega', t: 'Días de reposición', tipo: 'numero', obligatorio: true, ayuda: 'Días hábiles (5 por semana) para los proveedores que no tengan los suyos.' }, { k: 'diasCobertura', t: 'Cada pedido alcanza para, como mínimo (días)', tipo: 'numero', obligatorio: true, ayuda: 'Días hábiles de venta. Si el proveedor demora más, cubre 3 veces su demora.' }, { k: 'confianza', t: 'Colchón ante imprevistos', tipo: 'select', opciones: [{ id: 90, nombre: '90 %: menos stock, más faltantes' }, { id: 95, nombre: '95 %: equilibrado' }, { id: 98, nombre: '98 %: más stock, menos faltantes' }] }], c.reposicion);
   const fc = formulario([{ k: 'actualizarCosto', t: 'Al recibir mercadería, el costo del producto pasa a ser', tipo: 'select', opciones: [{ id: 'ULTIMO', nombre: 'El de la última compra' }, { id: 'PROMEDIO', nombre: 'El promedio con el stock que había' }, { id: 'NO', nombre: 'No se actualiza' }] }, { k: 'pedidoIntroduccion', t: 'Pedidos a proveedores: introducción', tipo: 'area', ayuda: '{proveedor} y {empresa} se completan solos. Vacío = texto de fábrica.' }, { k: 'pedidoCierre', t: 'Pedidos a proveedores: cierre', tipo: 'area' }], c.compras);
   const listas = [['mediosPago', 'Medios de pago'], ['socios', 'Socios'], ['categoriasGasto', 'Categorías de gasto'], ['canales', 'Canales de venta'], ['unidades', 'Unidades base']].map(([clave, titulo]) => {
     const filas = [];
@@ -467,7 +469,7 @@ function vistaConfiguracion(main) {
     return seccion(titulo, clave, [caja, botonera('Agregar', () => sumar({}), 'simple')], () => filas.filter((f) => f.x.id || f.n.value.trim()).map((f) => ({ id: f.x.id || null, nombre: f.n.value.trim(), activo: f.a.checked })));
   });
   const fiscal = h('div', {});
-  main.replaceChildren(encabezado('Configuración'), seccion('Empresa', 'empresa', fe.el, () => fe.leer()), seccion('Identidad visual', 'marca', [fm.el, h('div', { class: 'seccion' }, h('label', { class: 'campo' }, h('span', {}, 'Logo'), archivo), vista)], () => ({ ...fm.leer(), logo })), seccion('Ventas', 'ventas', fv.el, () => fv.leer()), seccion('Inventario', 'inventario', fi.el, () => fi.leer()), seccion('Compras', 'compras', fc.el, () => fc.leer()), fiscal, ...listas);
+  main.replaceChildren(encabezado('Configuración'), seccion('Empresa', 'empresa', fe.el, () => fe.leer()), seccion('Identidad visual', 'marca', [fm.el, h('div', { class: 'seccion' }, h('label', { class: 'campo' }, h('span', {}, 'Logo'), archivo), vista)], () => ({ ...fm.leer(), logo })), seccion('Ventas', 'ventas', fv.el, () => fv.leer()), seccion('Inventario', 'inventario', fi.el, () => fi.leer()), seccion('Reposición automática', 'reposicion', fr.el, () => ({ ...fr.leer(), confianza: Number(fr.leer().confianza) })), seccion('Compras', 'compras', fc.el, () => fc.leer()), fiscal, ...listas);
   panelFiscal(fiscal).catch((e) => fiscal.replaceChildren(errorCarga(e, () => ir('configuracion'))));
 }
 

@@ -4,7 +4,7 @@
 
 Gestión comercial multiempresa sobre Google Apps Script y Google Sheets. Primer comercio: Los Miller's.
 
-**Estado: 2.3.0.** Probada con un simulador de los servicios de Google; falta la prueba en Apps Script real. Ver [docs/ESTADO.md](docs/ESTADO.md) antes de cargar datos reales.
+**Estado: 2.4.0.** Probada con un simulador de los servicios de Google; falta la prueba en Apps Script real. Ver [docs/ESTADO.md](docs/ESTADO.md) antes de cargar datos reales.
 
 | Documento | Contenido |
 |---|---|
@@ -32,6 +32,6 @@ npm run build          # regenera dist/ después de cambiar src/
 npm run test:interfaz  # recorrido en Chrome; necesita playwright instalado y la variable CHROME con su ruta
 ```
 
-`npm run test:pedidos` recorre los pedidos a proveedores y `npm run test:importar`, la importación de ventas; los CSV inventados están en `test/ejemplos/`.
+`npm run test:pedidos` recorre los pedidos a proveedores; `npm run test:reposicion`, la reposición automática, y `npm run test:importar`, la importación de ventas; los CSV inventados están en `test/ejemplos/`.
 
 No subir a este repositorio catálogos, precios, planillas ni credenciales.

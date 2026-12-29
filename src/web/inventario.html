@@ -7,10 +7,10 @@ async function vistaInventarios(main) {
   const n = (s) => vivos.filter((p) => p.situacion === s).length;
   const conCodigo = vivos.filter((p) => p.codigos.length).length;
   const f = formulario([{ k: 'q', t: 'Buscar' }, { k: 'categoriaId', t: 'Categoría', tipo: 'select', vacio: 'Todas', opciones: cat.categorias.map((c) => ({ id: c.categoriaId, nombre: c.nombre })) },
-    { k: 'ver', t: 'Situación', tipo: 'select', vacio: 'Todas', opciones: [{ id: 'CRITICO', nombre: 'Bajo mínimo' }, { id: 'NEGATIVO', nombre: 'Stock negativo' }, { id: 'SIN_STOCK', nombre: 'Sin stock' }, { id: 'SIN_CONTAR', nombre: 'Sin contar' }, { id: 'SIN_CODIGO', nombre: 'Sin código de barras' }] }]);
+    { k: 'ver', t: 'Situación', tipo: 'select', vacio: 'Todas', opciones: [{ id: 'CRITICO', nombre: 'Para reponer' }, { id: 'NEGATIVO', nombre: 'Stock negativo' }, { id: 'SIN_STOCK', nombre: 'Sin stock' }, { id: 'SIN_CONTAR', nombre: 'Sin contar' }, { id: 'SIN_CODIGO', nombre: 'Sin código de barras' }] }]);
   const filtrar = (v) => { f.controles.ver.i.value = v; pintar(); };
   const cifra = (t, v, nota, filtro, mal) => h('div', { class: 'cifra' }, h('span', {}, t), h('b', { class: mal ? 'mal' : null }, v), nota ? h('span', {}, nota) : null, filtro ? h('button', { class: 'boton simple chico', type: 'button', style: 'min-height:30px;padding:0', onclick: () => filtrar(filtro) }, 'Ver productos') : null);
-  const cifras = [cifra('Bajo mínimo', numero(n('CRITICO')), 'Según el umbral de cada producto', 'CRITICO'), cifra('Stock negativo', numero(n('NEGATIVO')), 'Revisar con un recuento', 'NEGATIVO', n('NEGATIVO')),
+  const cifras = [cifra('Para reponer', numero(n('CRITICO')), 'Llegaron a su punto de reposición', 'CRITICO'), cifra('Stock negativo', numero(n('NEGATIVO')), 'Revisar con un recuento', 'NEGATIVO', n('NEGATIVO')),
     cifra('Con código de barras', vivos.length ? Math.round((conCodigo / vivos.length) * 100) + ' %' : '—', conCodigo + ' de ' + vivos.length + ' productos', 'SIN_CODIGO')];
   if (puede('costos.ver')) {
     const conStock = vivos.filter((p) => p.stock > 0);
@@ -22,7 +22,7 @@ async function vistaInventarios(main) {
   const armar = (filas) => tabla([
     { t: 'Producto', orden: (p) => p.nombre, v: (p) => describirProducto(p) }, { t: 'Categoría', orden: (p) => nombreCat[p.categoriaId], v: (p) => nombreCat[p.categoriaId] || '' }, { t: 'Código', v: columnaCodigo },
     { t: 'Stock', der: true, orden: (p) => p.stock, v: (p) => numero(p.stock) }, { t: 'Unidad base', v: (p) => nombreUnidad(p) },
-    { t: 'En presentaciones', v: (p) => p.presentaciones.filter((x) => x.estado === 'ACTIVO').map((x) => numero(redondear(p.stock / x.factor, 2)) + ' ' + x.nombre).join(', ') }, { t: 'Avisa en', der: true, orden: (p) => umbralDe(p), v: (p) => numero(umbralDe(p)) }, { t: 'Situación', v: (p) => (p.contado ? marcaStock(p.situacion) : h('span', { class: 'marca' }, 'Sin contar')) }
+    { t: 'En presentaciones', v: (p) => p.presentaciones.filter((x) => x.estado === 'ACTIVO').map((x) => numero(redondear(p.stock / x.factor, 2)) + ' ' + x.nombre).join(', ') }, { t: 'Repone en', der: true, orden: (p) => p.repo.punto, v: (p) => numero(p.repo.punto) }, { t: 'Hasta', der: true, orden: (p) => p.repo.objetivo, v: (p) => numero(p.repo.objetivo) }, { t: 'Situación', v: (p) => (p.contado ? marcaStock(p.situacion) : h('span', { class: 'marca' }, 'Sin contar')) }
   ], filas, { clic: (p) => verProducto(p, cat, 'inventarios'), vacio: vivos.length ? 'Ningún producto coincide con los filtros.' : 'Todavía no hay productos cargados.' });
   const pintar = () => {
     const x = f.leer();
@@ -35,14 +35,14 @@ async function vistaInventarios(main) {
     h('div', { class: 'cifras' }, cifras), h('section', { class: 'panel' }, f.el, lugar, exportarTabla('Inventario', () => armar(l))));
 }
 
-/** Igual que situacionStock_ en el servidor: punto de reposición, si no stock mínimo, si no el general. */
-const umbralDe = (p, general = E.config.inventario.umbralGeneral) => (p.puntoReposicion !== null ? p.puntoReposicion : p.stockMinimo !== null ? p.stockMinimo : p.contado ? general : null);
+/** Punto de reposición que quedaría con otro stock mínimo. Usa el mismo cálculo que el servidor. */
+const puntoCon = (p, minimo, general) => reposicionDe_(p.repo.calc, minimo, p.contado ? general : null, !seFracciona_(p.unidadBase)).punto;
 
 async function vistaAlertas(main) {
   const cat = await catalogo(true);
   const vivos = cat.productos.filter((p) => p.estado === 'ACTIVO');
   const editar = puede('productos.editar');
-  const g = formulario([{ k: 'umbralGeneral', t: 'Umbral general', tipo: 'numero', ayuda: 'Para los productos ya contados que no tienen uno propio. Vacío = sin aviso.' }, { k: 'diasVencimiento', t: 'Avisar vencimientos con anticipación de (días)', tipo: 'numero', obligatorio: true }], E.config.inventario);
+  const g = formulario([{ k: 'umbralGeneral', t: 'Stock mínimo general', tipo: 'numero', ayuda: 'Para los productos ya contados que no tienen uno propio ni historial de ventas. Vacío = sin aviso.' }, { k: 'diasVencimiento', t: 'Avisar vencimientos con anticipación de (días)', tipo: 'numero', obligatorio: true }], E.config.inventario);
   if (!editar) g.el.querySelectorAll('input').forEach((i) => { i.disabled = true; });
   const q = h('input', { type: 'search', 'aria-label': 'Buscar producto', placeholder: 'Buscar producto', autocomplete: 'off' });
   const cambios = new Map();
@@ -51,18 +51,18 @@ async function vistaAlertas(main) {
   const probar = () => {
     const general = leerNumero(g.controles.umbralGeneral.i.value);
     const saltan = vivos.map((p) => {
-      const propio = cambios.has(p) ? leerNumero(cambios.get(p)) : p.puntoReposicion;
-      const u = umbralDe({ ...p, puntoReposicion: Number.isNaN(propio) ? p.puntoReposicion : propio }, Number.isNaN(general) ? null : general);
+      const propio = cambios.has(p) ? leerNumero(cambios.get(p)) : p.stockMinimo;
+      const u = puntoCon(p, Number.isNaN(propio) ? p.stockMinimo : propio, Number.isNaN(general) ? null : general);
       return { p, u, salta: p.stock < 0 || (u !== null && p.stock <= u) };
     }).filter((x) => x.salta).sort((a, b) => a.p.stock - b.p.stock);
-    prueba.replaceChildren(h('p', {}, h('b', {}, saltan.length === 1 ? '1 producto avisaría' : saltan.length + ' productos avisarían'), ' con estos valores.'), saltan.length ? tabla([{ t: 'Producto', v: (x) => describirProducto(x.p) }, { t: 'Stock', der: true, v: (x) => numero(x.p.stock) }, { t: 'Avisa en', der: true, v: (x) => numero(x.u) }], saltan.slice(0, 10)) : '', saltan.length > 10 ? h('p', { class: 'tenue' }, 'Y ' + (saltan.length - 10) + ' más.') : '');
+    prueba.replaceChildren(h('p', {}, h('b', {}, saltan.length === 1 ? '1 producto avisaría' : saltan.length + ' productos avisarían'), ' con estos valores.'), saltan.length ? tabla([{ t: 'Producto', v: (x) => describirProducto(x.p) }, { t: 'Stock', der: true, v: (x) => numero(x.p.stock) }, { t: 'Repone en', der: true, v: (x) => numero(x.u) }], saltan.slice(0, 10)) : '', saltan.length > 10 ? h('p', { class: 'tenue' }, 'Y ' + (saltan.length - 10) + ' más.') : '');
   };
   const pintar = () => {
     const partes = normal(q.value).split(/\s+/).filter(Boolean);
     const l = vivos.filter((p) => partes.every((t) => normal([p.nombre, p.marca, p.sku].join(' ')).includes(t)));
-    lugar.replaceChildren(tabla([{ t: 'Producto', v: describirProducto }, { t: 'Stock', der: true, v: (p) => numero(p.stock) }, { t: 'Unidad', v: (p) => nombreUnidad(p) }, { t: 'Avisar en', der: true, v: (p) => {
-      const i = h('input', { inputmode: 'decimal', autocomplete: 'off', disabled: !editar, style: 'max-width:120px;text-align:right', 'aria-label': 'Avisar en, de ' + p.nombre, value: cambios.has(p) ? cambios.get(p) : escribirNumero(p.puntoReposicion), placeholder: umbralDe({ ...p, puntoReposicion: null }) === null ? 'Sin aviso' : numero(umbralDe({ ...p, puntoReposicion: null })) });
-      i.addEventListener('input', () => { if (i.value.trim() === escribirNumero(p.puntoReposicion)) cambios.delete(p); else cambios.set(p, i.value); probar(); });
+    lugar.replaceChildren(tabla([{ t: 'Producto', v: describirProducto }, { t: 'Stock', der: true, v: (p) => numero(p.stock) }, { t: 'Unidad', v: (p) => nombreUnidad(p) }, { t: 'Repone en', der: true, v: (p) => numero(p.repo.punto) }, { t: 'Según', v: (p) => (p.repo.calc ? 'Ventas' : p.repo.punto === null ? '' : 'Mínimo') }, { t: 'Stock mínimo', der: true, v: (p) => {
+      const i = h('input', { inputmode: 'decimal', autocomplete: 'off', disabled: !editar, style: 'max-width:120px;text-align:right', 'aria-label': 'Stock mínimo de ' + p.nombre, value: cambios.has(p) ? cambios.get(p) : escribirNumero(p.stockMinimo) });
+      i.addEventListener('input', () => { if (i.value.trim() === escribirNumero(p.stockMinimo)) cambios.delete(p); else cambios.set(p, i.value); probar(); });
       i.addEventListener('blur', () => normalizarCampo(i));
       return i;
     } }], l.slice(0, 100), { vacio: 'Ningún producto coincide.' }), l.length > 100 ? h('p', { class: 'tenue' }, 'Se muestran 100 de ' + l.length + '. Usá el buscador; lo ya escrito se conserva.') : '');
@@ -71,16 +71,16 @@ async function vistaAlertas(main) {
   const b = botonera('Guardar', null, 'principal');
   b.onclick = () => ocupar(b, async () => {
     const v = g.leer();
-    const items = [...cambios].map(([p, x]) => ({ productoId: p.productoId, puntoReposicion: leerNumero(x) }));
-    if (items.some((x) => Number.isNaN(x.puntoReposicion))) throw new ErrorCampo('Hay umbrales que no son números.');
+    const items = [...cambios].map(([p, x]) => ({ productoId: p.productoId, stockMinimo: leerNumero(x) }));
+    if (items.some((x) => Number.isNaN(x.stockMinimo))) throw new ErrorCampo('Hay mínimos que no son números.');
     if (items.length > 300) throw new ErrorCampo('Guardá de a 300 productos como máximo.');
     const general = v.umbralGeneral !== E.config.inventario.umbralGeneral || v.diasVencimiento !== E.config.inventario.diasVencimiento;
     if (!general && !items.length) throw new ErrorCampo('No hay cambios para guardar.');
-    if (general) E.config.inventario = await escribir('inventario.alertas', v, 'Umbral general');
-    if (items.length) await escribir('inventario.umbrales', { items }, 'Umbrales de ' + items.length + ' productos');
+    if (general) E.config.inventario = await escribir('inventario.alertas', v, 'Stock mínimo general');
+    if (items.length) await escribir('inventario.umbrales', { items }, 'Stock mínimo de ' + items.length + ' productos');
     avisar('Alertas guardadas.'); ir('alertas');
   });
-  main.replaceChildren(encabezado('Alertas de stock', botonera('Volver', () => ir('inventarios')), editar && b), h('div', { class: 'dos' }, h('section', { class: 'panel' }, h('h2', {}, 'Valores generales'), g.el), h('section', { class: 'panel' }, h('h2', {}, 'Prueba'), prueba)), h('section', { class: 'panel' }, h('h2', {}, 'Umbral por producto'), q, lugar));
+  main.replaceChildren(encabezado('Stock mínimo y alertas', botonera('Volver', () => ir('inventarios')), editar && b), h('div', { class: 'dos' }, h('section', { class: 'panel' }, h('h2', {}, 'Valores generales'), g.el), h('section', { class: 'panel' }, h('h2', {}, 'Prueba'), prueba)), h('section', { class: 'panel' }, h('h2', {}, 'Stock mínimo por producto'), h('p', { class: 'tenue chico' }, 'Es lo único que se carga. El punto de reposición y la cantidad a pedir salen de las ventas; hasta los 60 días del primer movimiento de cada producto, se usa el mínimo.'), q, lugar));
   pintar(); probar();
 }
 

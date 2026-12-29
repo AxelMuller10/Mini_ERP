@@ -44,7 +44,8 @@ function guardarProveedor_(ctx, datos) {
   const p = {
     nombre: texto_(datos.nombre, 'Nombre', { obligatorio: true, max: 120 }), cuit: texto_(datos.cuit, 'CUIT', { max: 20 }),
     telefono: texto_(datos.telefono, 'Teléfono', { max: 40 }), email: datos.email ? email_(datos.email) : null, direccion: texto_(datos.direccion, 'Dirección'),
-    observaciones: texto_(datos.observaciones, 'Observaciones', { max: 500 }), estado: uno_(datos.estado || 'ACTIVO', ['ACTIVO', 'INACTIVO'], 'Estado')
+    observaciones: texto_(datos.observaciones, 'Observaciones', { max: 500 }), estado: uno_(datos.estado || 'ACTIVO', ['ACTIVO', 'INACTIVO'], 'Estado'),
+    diasEntrega: numero_(datos.diasEntrega, 'Demora de entrega', DIAS_ENTREGA)
   };
   if (ctx.db.filas('Proveedores').some((x) => x !== previo && normalizar_(x.nombre) === normalizar_(p.nombre))) throw new ErrorApp('DUPLICADO', 'Ya existe un proveedor con ese nombre.');
   if (previo) {

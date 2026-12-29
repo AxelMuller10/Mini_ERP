@@ -90,14 +90,16 @@ class Tx {
     this.directos = [];
   }
 
-  /** Migraciones: valores por defecto en celdas vacías, columna por columna, sin reescribir el resto de la fila. */
+  /** Migraciones: completa celdas vacías, columna por columna, sin reescribir el resto de la fila. Cada valor es fijo o una función de la fila. */
   completarVacias(tabla, valores) {
     const cab = this.db.cabecera(tabla);
     Object.keys(valores).forEach((columna) => {
       let tramo = null;
       this.db.filas(tabla).filter((f) => f._fila && f[columna] === null).forEach((f) => {
-        f[columna] = valores[columna];
-        const celda = { values: [celdaApi_(valores[columna])] };
+        const valor = typeof valores[columna] === 'function' ? valores[columna](f) : valores[columna];
+        if (valor === null || valor === undefined) return;
+        f[columna] = valor;
+        const celda = { values: [celdaApi_(valor)] };
         if (tramo && tramo.start.rowIndex + tramo.rows.length === f._fila - 1) { tramo.rows.push(celda); return; }
         tramo = { start: { sheetId: this.db.hoja(tabla).getSheetId(), rowIndex: f._fila - 1, columnIndex: cab.indexOf(columna) }, rows: [celda], fields: 'userEnteredValue' };
         this.directos.push({ updateCells: tramo });

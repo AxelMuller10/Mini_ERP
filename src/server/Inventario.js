@@ -7,7 +7,7 @@ function accionesInventario_() {
   };
 }
 
-/** Punto de reposición de varios productos a la vez. */
+/** Stock mínimo de varios productos a la vez. */
 function guardarUmbrales_(ctx, datos) {
   const items = lista_(datos.items, 'Productos', 300);
   const vistos = {};
@@ -15,11 +15,11 @@ function guardarUmbrales_(ctx, datos) {
     const p = ctx.db.porId('Productos', objeto_(it, 'Producto').productoId) || fallo_('Producto inexistente.');
     if (vistos[p.productoId]) fallo_('Producto repetido: ' + p.nombre + '.');
     vistos[p.productoId] = true;
-    const nuevo = numero_(it.puntoReposicion, 'Avisar en, de ' + p.nombre, { min: 0, decimales: 3 });
-    if (nuevo === p.puntoReposicion) return;
-    const antes = p.puntoReposicion;
-    ctx.tx.actualizar('Productos', p.productoId, { puntoReposicion: nuevo, version: p.version + 1, modificadoEn: ctx.ahora });
-    ctx.tx.auditar('UMBRAL_MODIFICADO', 'Producto', p.productoId, { puntoReposicion: antes }, { puntoReposicion: nuevo });
+    const nuevo = numero_(it.stockMinimo, 'Stock mínimo de ' + p.nombre, { min: 0, decimales: 3 });
+    if (nuevo === p.stockMinimo) return;
+    const antes = p.stockMinimo;
+    ctx.tx.actualizar('Productos', p.productoId, { stockMinimo: nuevo, version: p.version + 1, modificadoEn: ctx.ahora });
+    ctx.tx.auditar('UMBRAL_MODIFICADO', 'Producto', p.productoId, { stockMinimo: antes }, { stockMinimo: nuevo });
   });
   if (!ctx.tx.auditorias) fallo_('No hay cambios para guardar.');
   return { cambiados: ctx.tx.auditorias };

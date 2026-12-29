@@ -242,7 +242,7 @@ test('alertas: umbral por producto, general y negativo', () => {
   assert.deepEqual(sit(), ['NORMAL', 'NORMAL', 'SIN_STOCK']);
   e.admin.ok('inventario.alertas', { umbralGeneral: 5, diasVencimiento: 30 });
   assert.deepEqual(sit(), ['NORMAL', 'CRITICO', 'SIN_STOCK'], 'lo que nunca se contó no dispara el umbral general');
-  e.admin.ok('inventario.umbrales', { items: [{ productoId: e.cola, puntoReposicion: 10 }, { productoId: e.papa, puntoReposicion: 0 }] });
+  e.admin.ok('inventario.umbrales', { items: [{ productoId: e.cola, stockMinimo: 10 }, { productoId: e.papa, stockMinimo: 0 }] });
   assert.deepEqual(sit(), ['CRITICO', 'NORMAL', 'SIN_STOCK']);
   assert.equal(e.oper.falla('inventario.umbrales', { items: [] }).codigo, 'SIN_PERMISO');
 });

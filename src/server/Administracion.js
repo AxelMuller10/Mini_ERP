@@ -93,6 +93,7 @@ function completarEmpresa_(ctx, empresaId, soloSiFalta) {
     if (sembradas.length) cambios.push('parámetros: ' + sembradas.join(', '));
     if (versionPrevia < 3) cambios.push.apply(cambios, migrarA3_(ctx, txe));
     if (versionPrevia < 4) cambios.push.apply(cambios, migrarEsquemaVentasFiscal_(ctx, txe));
+    if (versionPrevia < 6) cambios.push.apply(cambios, migrarStockMinimo_(txe));
     if (!dbe.porId('Config_Fiscal_Futura', empresaId)) {
       txe.insertar('Config_Fiscal_Futura', { empresa_id: empresaId, modo_actual: 'SOLO_INTERNO', actualizado_en: ctx.ahora });
       cambios.push('configuración fiscal: solo interno');
@@ -151,6 +152,16 @@ function migrarEsquemaVentasFiscal_(ctx, tx) {
     hechos.push('categoría ' + CATEGORIA_FLETES.nombre);
   }
   return hechos;
+}
+
+/**
+ * Datos de la 2.4.0: el punto de reposición pasa a calcularse. El que se había cargado a mano queda como stock mínimo si este estaba vacío,
+ * para no perder el aviso. Las columnas puntoReposicion, stockSeguridad y stockObjetivo siguen en la planilla con sus valores, sin uso.
+ */
+function migrarStockMinimo_(tx) {
+  const n = tx.db.filas('Productos').filter((p) => p.stockMinimo === null && typeof p.puntoReposicion === 'number').length;
+  tx.completarVacias('Productos', { stockMinimo: (p) => (typeof p.puntoReposicion === 'number' ? p.puntoReposicion : null) });
+  return n ? ['stock mínimo tomado del punto de reposición: ' + n] : [];
 }
 
 /** Datos de la 0.3.0: código de barras único por producto y colores provisorios. No pisa lo que el comercio haya personalizado. */
@@ -262,7 +273,7 @@ function leerConfig_(db) {
 const CONFIG_LISTAS = ['canales', 'mediosPago', 'categoriasGasto', 'unidades', 'socios'];
 
 function guardarConfig_(ctx, datos) {
-  const claves = ['empresa', 'marca', 'ventas', 'inventario', 'compras'].concat(CONFIG_LISTAS);
+  const claves = ['empresa', 'marca', 'ventas', 'inventario', 'reposicion', 'compras'].concat(CONFIG_LISTAS);
   const recibidas = Object.keys(datos);
   if (!recibidas.length) fallo_('No hay cambios.');
   recibidas.forEach((clave) => {
@@ -309,6 +320,14 @@ function validarConfig_(clave, v, antes) {
     return {
       umbralGeneral: numero_(v.umbralGeneral, 'Umbral general', { min: 0, decimales: 3 }),
       diasVencimiento: numero_(v.diasVencimiento, 'Días de aviso de vencimiento', { obligatorio: true, min: 1, max: 365, decimales: 0 })
+    };
+  }
+  if (clave === 'reposicion') {
+    objeto_(v, 'Reposición');
+    if (!FACTOR_CONFIANZA[v.confianza]) fallo_('Cobertura ante imprevistos: valor no permitido.');
+    return {
+      diasEntrega: numero_(v.diasEntrega, 'Demora de entrega', Object.assign({ obligatorio: true }, DIAS_ENTREGA)),
+      diasCobertura: numero_(v.diasCobertura, 'Días que alcanza cada pedido', Object.assign({ obligatorio: true }, DIAS_COBERTURA)), confianza: Number(v.confianza)
     };
   }
   if (clave === 'compras') {

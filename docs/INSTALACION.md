@@ -79,6 +79,7 @@ Con una empresa de prueba, y anotando el resultado de cada punto:
 - [ ] Escanear un código con el celular en Ventas y en Ingresos
 - [ ] Imprimir una etiqueta y volver a leerla
 - [ ] Un operador no ve Recuento, Auditoría ni Plataforma
+- [ ] Asignar un proveedor a varios productos y armar un pedido desde Reponer
 - [ ] Pedido por correo a un proveedor de prueba con un correo propio: llega una sola vez, después de confirmarlo
 - [ ] Pedido por WhatsApp a un número propio: el chat se abre con el texto y no sale hasta tocar enviar
 - [ ] Hacer un respaldo desde Plataforma y ver la copia en Drive
@@ -95,13 +96,22 @@ Con una empresa de prueba, y anotando el resultado de cada punto:
 
 ## Actualizar
 
-Se puede pasar a la 2.3.0 desde cualquier versión anterior y conserva todos los datos. Antes de tocar la planilla de cada empresa, RUNO la copia en tu Drive (*RUNO antes de la 2.3.0 · …*) y la compara con el original. Si la copia falla, no modifica nada y lo avisa.
+Se puede pasar a la 2.4.0 desde cualquier versión anterior y conserva todos los datos. Antes de tocar la planilla de cada empresa, RUNO la copia en tu Drive (*RUNO antes de la 2.4.0 · …*) y la compara con el original. Si la copia falla, no modifica nada y lo avisa.
 
-**La 2.3.0 pide un permiso nuevo de Google: enviar correos.** Hacé los tres pasos en orden. Si publicás sin reemplazar `appsscript.json` y aceptar el permiso en el paso 2, la aplicación puede no abrir o los pedidos por correo van a fallar.
+**Desde la 2.3.0 hace falta un permiso nuevo de Google: enviar correos.** Si ya la instalaste y lo aceptaste, no se vuelve a pedir. Hacé los tres pasos en orden. Si publicás sin reemplazar `appsscript.json` y aceptar el permiso en el paso 2, la aplicación puede no abrir o los pedidos por correo van a fallar.
 
 1. Reemplazá el contenido de `Código.gs`, `index.html` y `appsscript.json` por los de `dist/`.
 2. Ejecutá `instalar` y aceptá los permisos que pida Google: completa la central y todas las empresas, convierte los datos que haga falta y muestra qué cambió, empezando por el respaldo previo. Repetirla no tiene efecto. Si te olvidás, la aplicación se completa sola la primera vez que alguien entra, y esa carga tarda más.
 3. **Implementar → Administrar implementaciones → Editar → Nueva versión**. No crees otra implementación: cambiaría la URL y dejaría de funcionar el ingreso.
+
+## Reposición automática
+
+1. **Proveedores**: cargá los *Días de reposición* de cada uno, en días hábiles. Vacío = el valor general (5), que se cambia en **Configuración → Reposición automática**.
+2. **Productos → Proveedores**: filtrá por marca o categoría, marcá todos los que se ven y asignalos juntos. También se puede en la ficha o al importar, con las columnas *Proveedor* y *Stock mínimo*.
+3. **Inventarios → Alertas**: cargá el stock mínimo de cada producto. Es el único dato de stock que se carga.
+4. **Pedidos → Reponer**: arma un pedido por proveedor con lo que llegó a su punto de reposición. Ajustá cantidades y tocá *Preparar*. No se envía nada hasta que un dueño confirme cada uno.
+
+Hasta 60 días después del primer movimiento de un producto, su punto de reposición es el stock mínimo. Desde ahí se calcula con las ventas; la ficha del producto muestra en qué se basa.
 
 ## Pedidos a proveedores
 

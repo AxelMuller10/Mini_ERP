@@ -1,4 +1,4 @@
-# Estado: 2.3.0 (RUNO)
+# Estado: 2.4.0 (RUNO)
 
 La 0.3.0 está instalada en Google y su ingreso con una segunda cuenta funciona. **La versión 2 todavía no se probó completa en Google real:** falta la lista de INSTALACION.md, punto 7.
 
@@ -12,7 +12,8 @@ La 0.3.0 está instalada en Google y su ingreso con una segunda cuenta funciona.
 | Importar ventas | CSV de cualquier facturador que detalle productos: columnas y formatos configurables y guardados por sistema, vista previa, alias con equivalencia, omisión de lo ya importado, solo registro, reporte, anulación del lote |
 | Ingresos | Carga y registro en una pantalla, escaneo, recepción parcial, gastos adicionales, pagos o deuda, anulación |
 | Pedidos | A uno o varios proveedores, por correo o WhatsApp, con introducción, productos, retiro opcional y cierre. Un dueño confirma cada envío. No cambian stock ni deuda |
-| Proveedores | Ficha, cuenta, pagos y su anulación |
+| Reposición | Punto, objetivo y cantidad a pedir por producto, calculados con sus ventas. Pedidos armados por proveedor, editables |
+| Proveedores | Ficha, días de reposición, productos asignados de a varios, cuenta, pagos y su anulación |
 | Inventarios | Existencias, indicadores, alertas editables con prueba previa, recuento, ajustes, movimientos, lotes y vencimientos |
 | Productos | Códigos de barras, etiquetas en A4 o rollo de 50 × 30 mm, importación repetible, marca "A revisar" |
 | Dinero | Caja por medio, arqueos, gastos, aviso de saldo insuficiente, aportes con división libre y retiros |
@@ -22,7 +23,6 @@ La 0.3.0 está instalada en Google y su ingreso con una segunda cuenta funciona.
 ## Falta
 
 - Prueba en Google real, incluidos el envío de correos, la apertura de WhatsApp, la cámara, la impresión de etiquetas y el rendimiento.
-- Sugerencias de compra. Stock de seguridad y objetivo se cargan, pero nada los usa.
 - Lectura de remitos y facturas con IA: módulo posterior, sin código. Ver ARQUITECTURA.md.
 - Facturación ARCA: datos y adaptador preparados, sin conexión. Ver MIGRACION_ARCA.md.
 - Importar un archivo real de un facturador: se probó con ejemplos inventados de tres formatos.
@@ -30,7 +30,7 @@ La 0.3.0 está instalada en Google y su ingreso con una segunda cuenta funciona.
 
 ## Pruebas ejecutadas
 
-- `npm test`: 82 de 82. Los cinco puntos de la 2.1.0 están en `test/importador.test.js`:
+- `npm test`: 89 de 89. Los cinco puntos de la 2.1.0 están en `test/importador.test.js`:
 
 | Punto | Resultado |
 |---|---|
@@ -40,6 +40,7 @@ La 0.3.0 está instalada en Google y su ingreso con una segunda cuenta funciona.
 | 4. Impacto y anulación | Stock, caja, cuenta corriente y auditoría con el lote; anularlo deja los saldos como antes y conserva las ventas |
 | 5. Permisos | Las 8 acciones de importación y las 2 fiscales rechazan en el servidor al operador sin autorización |
 
+- `npm run test:reposicion`: asignación de proveedores, explicación del cálculo, pedido sugerido y vista de celular. La regresión y el margen se compararon con NumPy en 24 series: coinciden.
 - `npm run test:pedidos`: armado, confirmación y envío en Chrome, con correo simulado. Ningún correo ni mensaje verdadero salió todavía.
 - `npm run test:importar`: importación completa en Chrome, con archivo Latin-1, corte de red a mitad y vista de celular.
 - `npm run test:interfaz`: recorrido completo en Chrome a 1280 y 390 px, con cámara simulada, sin errores. Corrido con datos de demostración y con el catálogo real.
@@ -50,6 +51,8 @@ La 0.3.0 está instalada en Google y su ingreso con una segunda cuenta funciona.
 
 ## Limitaciones conocidas
 
+- La reposición proyecta una recta: no reconoce temporadas ni feriados. Una semana sin stock cuenta como semana sin ventas y baja el cálculo.
+- No conoce el tamaño del vehículo ni el mínimo de compra de cada proveedor.
 - Pedidos por correo: 100 destinatarios por día en cuentas Gmail gratuitas, sumando todas las empresas. Salen desde la cuenta que publicó RUNO, no desde la del comercio.
 - Pedidos por WhatsApp: hay que tocar enviar en cada chat, y RUNO no puede saber si se mandó. Solo reconoce teléfonos argentinos con característica, o internacionales con `+`.
 - Un pedido no se convierte en ingreso: al llegar la mercadería se carga en Ingresos.
@@ -69,6 +72,11 @@ La 0.3.0 está instalada en Google y su ingreso con una segunda cuenta funciona.
 
 | Supuesto | Dónde se cambia |
 |---|---|
+| Colchón ante imprevistos: 95 % de confianza | Configuración |
+| Antes de los 60 días se repone hasta el doble del stock mínimo | `reposicionDe_` en `Reposicion.js` |
+| La regresión usa hasta 26 semanas | `SEMANAS_MAX` en `Reposicion.js` |
+| Un pedido suma los productos del mismo proveedor que llegarían a su punto antes de la mitad de lo que cubre | `sugerirPedidos_` en `Reposicion.js` |
+| Un pedido enviado cuenta como mercadería en camino hasta el próximo ingreso del producto, o 30 días | `enCamino_` en `Reposicion.js` |
 | Descuento máximo del operador: 0 % | Configuración |
 | El operador puede vender a cuenta y crear clientes, sin definir límites | Usuarios |
 | El stock se cuenta agrupado, no por sabor | Crear un producto por variedad |

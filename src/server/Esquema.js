@@ -4,8 +4,8 @@
  * asegurarEsquema_ aplica los agregados sin tocar los datos existentes. Una columna que se deja de usar se saca de acá, pero
  * sigue en las planillas que ya la tienen: el sistema nunca borra hojas, filas ni columnas.
  */
-const VERSION_APP = '2.3.0';
-const VERSION_ESQUEMA = 5;
+const VERSION_APP = '2.4.0';
+const VERSION_ESQUEMA = 6;
 
 const TABLAS_COMUNES = {
   Operaciones: ['opId', 'accion', 'usuarioId', 'huella', 'resultado', 'fechaHora'],
@@ -28,8 +28,8 @@ const TABLAS_EMPRESA = Object.assign({
   Contadores: ['contadorId', 'valor'],
   Categorias: ['categoriaId', 'nombre', 'padreId', 'estado', 'creadoEn', 'modificadoEn'],
   Productos: ['productoId', 'sku', 'nombre', 'descripcion', 'marca', 'categoriaId', 'unidadBase', 'costo', 'precio',
-    'stockMinimo', 'stockSeguridad', 'puntoReposicion', 'stockObjetivo', 'codigoBarras', 'ubicacion', 'estado',
-    'version', 'creadoEn', 'modificadoEn', 'kgPorUnidad', 'controlaVencimiento', 'revisar'],
+    'stockMinimo', 'codigoBarras', 'ubicacion', 'estado',
+    'version', 'creadoEn', 'modificadoEn', 'kgPorUnidad', 'controlaVencimiento', 'revisar', 'proveedorId'],
   CodigosBarras: ['codigoId', 'codigo', 'productoId', 'presentacionId', 'cantidad', 'origen', 'estado', 'creadoEn', 'modificadoEn'],
   Presentaciones: ['presentacionId', 'productoId', 'nombre', 'factor', 'precio', 'estado', 'creadoEn', 'modificadoEn'],
   Stock: ['productoId', 'cantidad', 'modificadoEn'],
@@ -38,7 +38,7 @@ const TABLAS_EMPRESA = Object.assign({
   Lotes: ['loteId', 'productoId', 'codigo', 'vencimiento', 'cantidadInicial', 'saldo', 'ingresoId', 'creadoEn', 'modificadoEn'],
   MovLotes: ['movLoteId', 'loteId', 'productoId', 'cantidad', 'refTipo', 'refId', 'fechaHora', 'opId'],
   Proveedores: ['proveedorId', 'nombre', 'cuit', 'telefono', 'email', 'direccion', 'observaciones', 'estado', 'version', 'creadoEn',
-    'modificadoEn'],
+    'modificadoEn', 'diasEntrega'],
   MovProveedores: ['movProveedorId', 'fecha', 'fechaHora', 'proveedorId', 'tipo', 'importe', 'refTipo', 'refId', 'detalle', 'usuarioId', 'opId'],
   Ingresos: ['ingresoId', 'numero', 'fecha', 'fechaHora', 'usuarioId', 'usuarioNombre', 'proveedorId', 'proveedorNombre', 'comprobante',
     'subtotal', 'descuento', 'adicionales', 'adicionalesDetalle', 'total', 'pagado', 'pendiente', 'recepcion', 'observaciones',
@@ -103,6 +103,7 @@ function configInicial_(nombreEmpresa) {
     regional: { moneda: 'ARS', zonaHoraria: 'America/Argentina/Buenos_Aires' },
     ventas: { descuentoMaxPorc: 0, globalSobrePromociones: false },
     inventario: { umbralGeneral: null, diasVencimiento: 30 },
+    reposicion: { diasEntrega: 5, diasCobertura: 15, confianza: 95 },
     compras: {
       actualizarCosto: 'ULTIMO', pedidoIntroduccion: 'Hola, {proveedor}. Les escribimos de {empresa} para hacerles este pedido:',
       pedidoCierre: 'Muchas gracias.\n{empresa}'

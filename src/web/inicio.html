@@ -19,6 +19,8 @@ const VISTAS = {
   auditoria: { t: 'Auditoría', plataforma: true, fn: vistaAuditoria },
   promociones: { oculta: true, padre: 'productos', permiso: ['promociones.editar', 'productos.ver'], fn: vistaPromociones },
   pedidoNuevo: { oculta: true, padre: 'pedidos', permiso: ['pedidos.crear', 'productos.ver'], fn: vistaPedidoNuevo },
+  reponer: { oculta: true, padre: 'pedidos', permiso: ['pedidos.crear', 'productos.ver'], fn: vistaReponer },
+  asignar: { oculta: true, padre: 'productos', permiso: ['productos.ver', 'productos.editar'], fn: vistaAsignar },
   importar: { oculta: true, padre: 'productos', permiso: ['productos.editar'], fn: vistaImportar },
   etiquetas: { oculta: true, padre: 'productos', permiso: ['productos.ver', 'codigos.vincular'], fn: vistaEtiquetas },
   importarVentas: { oculta: true, padre: 'ventas', permiso: ['ventas.importar'], fn: vistaImportarVentas },

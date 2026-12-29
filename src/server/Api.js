@@ -14,7 +14,7 @@ function doGet(e) {
   const plantilla = HtmlService.createTemplateFromFile('web/index');
   plantilla.inicio = JSON.stringify(inicio).replace(/</g, '\\u003c');
   // El navegador usa exactamente el mismo cálculo que el servidor, tomado de su código fuente.
-  plantilla.calculo = [redondear_, cent_, pesos_, repartir_, calcularVenta_, codigoNormal_, equivalencia_].map(String).join('\n');
+  plantilla.calculo = [redondear_, cent_, pesos_, repartir_, calcularVenta_, codigoNormal_, equivalencia_, reposicionDe_, seFracciona_].map(String).join('\n');
   const pagina = plantilla.evaluate().setTitle('RUNO ERP').addMetaTag('viewport', 'width=device-width, initial-scale=1');
   // Google exige que el ícono de la pestaña sea una dirección pública; sin RECURSOS_URL queda el suyo.
   if (inicio.recursos) { try { pagina.setFaviconUrl(inicio.recursos + 'icono.png'); } catch (err) { console.error('Ícono: ' + err); } }
@@ -87,6 +87,7 @@ function ejecutar_(peticion) {
     if (ctx.db && accion.base !== 'central') cargarConfig_(ctx);
     const resultado = accion.fn(ctx, datos);
     ctx.tx.confirmar(resultado);
+    if (ctx.db && accion.base !== 'central') revisarDemanda_(ctx);
     if (accion.base === 'central') CacheService.getScriptCache().remove('directorio');
     return resultado;
   });

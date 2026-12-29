@@ -95,6 +95,7 @@ function completarEmpresa_(ctx, empresaId, soloSiFalta) {
     if (sembradas.length) cambios.push('parámetros: ' + sembradas.join(', '));
     if (versionPrevia < 3) cambios.push.apply(cambios, migrarA3_(ctx, txe));
     if (versionPrevia < 4) cambios.push.apply(cambios, migrarEsquemaVentasFiscal_(ctx, txe));
+    if (versionPrevia < 6) cambios.push.apply(cambios, migrarStockMinimo_(txe));
     if (!dbe.porId('Config_Fiscal_Futura', empresaId)) {
       txe.insertar('Config_Fiscal_Futura', { empresa_id: empresaId, modo_actual: 'SOLO_INTERNO', actualizado_en: ctx.ahora });
       cambios.push('configuración fiscal: solo interno');
@@ -153,6 +154,16 @@ function migrarEsquemaVentasFiscal_(ctx, tx) {
     hechos.push('categoría ' + CATEGORIA_FLETES.nombre);
   }
   return hechos;
+}
+
+/**
+ * Datos de la 2.4.0: el punto de reposición pasa a calcularse. El que se había cargado a mano queda como stock mínimo si este estaba vacío,
+ * para no perder el aviso. Las columnas puntoReposicion, stockSeguridad y stockObjetivo siguen en la planilla con sus valores, sin uso.
+ */
+function migrarStockMinimo_(tx) {
+  const n = tx.db.filas('Productos').filter((p) => p.stockMinimo === null && typeof p.puntoReposicion === 'number').length;
+  tx.completarVacias('Productos', { stockMinimo: (p) => (typeof p.puntoReposicion === 'number' ? p.puntoReposicion : null) });
+  return n ? ['stock mínimo tomado del punto de reposición: ' + n] : [];
 }
 
 /** Datos de la 0.3.0: código de barras único por producto y colores provisorios. No pisa lo que el comercio haya personalizado. */
@@ -264,7 +275,7 @@ function leerConfig_(db) {
 const CONFIG_LISTAS = ['canales', 'mediosPago', 'categoriasGasto', 'unidades', 'socios'];
 
 function guardarConfig_(ctx, datos) {
-  const claves = ['empresa', 'marca', 'ventas', 'inventario', 'compras'].concat(CONFIG_LISTAS);
+  const claves = ['empresa', 'marca', 'ventas', 'inventario', 'reposicion', 'compras'].concat(CONFIG_LISTAS);
   const recibidas = Object.keys(datos);
   if (!recibidas.length) fallo_('No hay cambios.');
   recibidas.forEach((clave) => {
@@ -311,6 +322,14 @@ function validarConfig_(clave, v, antes) {
     return {
       umbralGeneral: numero_(v.umbralGeneral, 'Umbral general', { min: 0, decimales: 3 }),
       diasVencimiento: numero_(v.diasVencimiento, 'Días de aviso de vencimiento', { obligatorio: true, min: 1, max: 365, decimales: 0 })
+    };
+  }
+  if (clave === 'reposicion') {
+    objeto_(v, 'Reposición');
+    if (!FACTOR_CONFIANZA[v.confianza]) fallo_('Cobertura ante imprevistos: valor no permitido.');
+    return {
+      diasEntrega: numero_(v.diasEntrega, 'Demora de entrega', Object.assign({ obligatorio: true }, DIAS_ENTREGA)),
+      diasCobertura: numero_(v.diasCobertura, 'Días que alcanza cada pedido', Object.assign({ obligatorio: true }, DIAS_COBERTURA)), confianza: Number(v.confianza)
     };
   }
   if (clave === 'compras') {
@@ -379,7 +398,7 @@ function doGet(e) {
   const plantilla = HtmlService.createTemplateFromFile('index');
   plantilla.inicio = JSON.stringify(inicio).replace(/</g, '\\u003c');
   // El navegador usa exactamente el mismo cálculo que el servidor, tomado de su código fuente.
-  plantilla.calculo = [redondear_, cent_, pesos_, repartir_, calcularVenta_, codigoNormal_, equivalencia_].map(String).join('\n');
+  plantilla.calculo = [redondear_, cent_, pesos_, repartir_, calcularVenta_, codigoNormal_, equivalencia_, reposicionDe_, seFracciona_].map(String).join('\n');
   const pagina = plantilla.evaluate().setTitle('RUNO ERP').addMetaTag('viewport', 'width=device-width, initial-scale=1');
   // Google exige que el ícono de la pestaña sea una dirección pública; sin RECURSOS_URL queda el suyo.
   if (inicio.recursos) { try { pagina.setFaviconUrl(inicio.recursos + 'icono.png'); } catch (err) { console.error('Ícono: ' + err); } }
@@ -452,6 +471,7 @@ function ejecutar_(peticion) {
     if (ctx.db && accion.base !== 'central') cargarConfig_(ctx);
     const resultado = accion.fn(ctx, datos);
     ctx.tx.confirmar(resultado);
+    if (ctx.db && accion.base !== 'central') revisarDemanda_(ctx);
     if (accion.base === 'central') CacheService.getScriptCache().remove('directorio');
     return resultado;
   });
@@ -956,14 +976,16 @@ class Tx {
     this.directos = [];
   }
 
-  /** Migraciones: valores por defecto en celdas vacías, columna por columna, sin reescribir el resto de la fila. */
+  /** Migraciones: completa celdas vacías, columna por columna, sin reescribir el resto de la fila. Cada valor es fijo o una función de la fila. */
   completarVacias(tabla, valores) {
     const cab = this.db.cabecera(tabla);
     Object.keys(valores).forEach((columna) => {
       let tramo = null;
       this.db.filas(tabla).filter((f) => f._fila && f[columna] === null).forEach((f) => {
-        f[columna] = valores[columna];
-        const celda = { values: [celdaApi_(valores[columna])] };
+        const valor = typeof valores[columna] === 'function' ? valores[columna](f) : valores[columna];
+        if (valor === null || valor === undefined) return;
+        f[columna] = valor;
+        const celda = { values: [celdaApi_(valor)] };
         if (tramo && tramo.start.rowIndex + tramo.rows.length === f._fila - 1) { tramo.rows.push(celda); return; }
         tramo = { start: { sheetId: this.db.hoja(tabla).getSheetId(), rowIndex: f._fila - 1, columnIndex: cab.indexOf(columna) }, rows: [celda], fields: 'userEnteredValue' };
         this.directos.push({ updateCells: tramo });
@@ -1094,8 +1116,8 @@ function jsonCelda_(v) {
  * asegurarEsquema_ aplica los agregados sin tocar los datos existentes. Una columna que se deja de usar se saca de acá, pero
  * sigue en las planillas que ya la tienen: el sistema nunca borra hojas, filas ni columnas.
  */
-const VERSION_APP = '2.3.0';
-const VERSION_ESQUEMA = 5;
+const VERSION_APP = '2.4.0';
+const VERSION_ESQUEMA = 6;
 
 const TABLAS_COMUNES = {
   Operaciones: ['opId', 'accion', 'usuarioId', 'huella', 'resultado', 'fechaHora'],
@@ -1118,8 +1140,8 @@ const TABLAS_EMPRESA = Object.assign({
   Contadores: ['contadorId', 'valor'],
   Categorias: ['categoriaId', 'nombre', 'padreId', 'estado', 'creadoEn', 'modificadoEn'],
   Productos: ['productoId', 'sku', 'nombre', 'descripcion', 'marca', 'categoriaId', 'unidadBase', 'costo', 'precio',
-    'stockMinimo', 'stockSeguridad', 'puntoReposicion', 'stockObjetivo', 'codigoBarras', 'ubicacion', 'estado',
-    'version', 'creadoEn', 'modificadoEn', 'kgPorUnidad', 'controlaVencimiento', 'revisar'],
+    'stockMinimo', 'codigoBarras', 'ubicacion', 'estado',
+    'version', 'creadoEn', 'modificadoEn', 'kgPorUnidad', 'controlaVencimiento', 'revisar', 'proveedorId'],
   CodigosBarras: ['codigoId', 'codigo', 'productoId', 'presentacionId', 'cantidad', 'origen', 'estado', 'creadoEn', 'modificadoEn'],
   Presentaciones: ['presentacionId', 'productoId', 'nombre', 'factor', 'precio', 'estado', 'creadoEn', 'modificadoEn'],
   Stock: ['productoId', 'cantidad', 'modificadoEn'],
@@ -1128,7 +1150,7 @@ const TABLAS_EMPRESA = Object.assign({
   Lotes: ['loteId', 'productoId', 'codigo', 'vencimiento', 'cantidadInicial', 'saldo', 'ingresoId', 'creadoEn', 'modificadoEn'],
   MovLotes: ['movLoteId', 'loteId', 'productoId', 'cantidad', 'refTipo', 'refId', 'fechaHora', 'opId'],
   Proveedores: ['proveedorId', 'nombre', 'cuit', 'telefono', 'email', 'direccion', 'observaciones', 'estado', 'version', 'creadoEn',
-    'modificadoEn'],
+    'modificadoEn', 'diasEntrega'],
   MovProveedores: ['movProveedorId', 'fecha', 'fechaHora', 'proveedorId', 'tipo', 'importe', 'refTipo', 'refId', 'detalle', 'usuarioId', 'opId'],
   Ingresos: ['ingresoId', 'numero', 'fecha', 'fechaHora', 'usuarioId', 'usuarioNombre', 'proveedorId', 'proveedorNombre', 'comprobante',
     'subtotal', 'descuento', 'adicionales', 'adicionalesDetalle', 'total', 'pagado', 'pendiente', 'recepcion', 'observaciones',
@@ -1193,6 +1215,7 @@ function configInicial_(nombreEmpresa) {
     regional: { moneda: 'ARS', zonaHoraria: 'America/Argentina/Buenos_Aires' },
     ventas: { descuentoMaxPorc: 0, globalSobrePromociones: false },
     inventario: { umbralGeneral: null, diasVencimiento: 30 },
+    reposicion: { diasEntrega: 5, diasCobertura: 15, confianza: 95 },
     compras: {
       actualizarCosto: 'ULTIMO', pedidoIntroduccion: 'Hola, {proveedor}. Les escribimos de {empresa} para hacerles este pedido:',
       pedidoCierre: 'Muchas gracias.\n{empresa}'
@@ -1515,7 +1538,7 @@ function resumen_(ctx) {
     const alertas = activos.map((p) => {
       const s = ctx.db.porId('Stock', p.productoId);
       const stock = s ? s.cantidad : 0;
-      return { nombre: p.nombre, stock, situacion: situacionStock_(p, stock, s ? ctx.config.inventario.umbralGeneral : null) };
+      return { nombre: p.nombre, stock, situacion: situacionStock_(stock, reposicion_(ctx, p).punto) };
     });
     const conPrecio = {};
     ctx.db.filas('Presentaciones').forEach((x) => { if (x.precio !== null && x.estado === 'ACTIVO') conPrecio[x.productoId] = true; });
@@ -2269,7 +2292,8 @@ function guardarProveedor_(ctx, datos) {
   const p = {
     nombre: texto_(datos.nombre, 'Nombre', { obligatorio: true, max: 120 }), cuit: texto_(datos.cuit, 'CUIT', { max: 20 }),
     telefono: texto_(datos.telefono, 'Teléfono', { max: 40 }), email: datos.email ? email_(datos.email) : null, direccion: texto_(datos.direccion, 'Dirección'),
-    observaciones: texto_(datos.observaciones, 'Observaciones', { max: 500 }), estado: uno_(datos.estado || 'ACTIVO', ['ACTIVO', 'INACTIVO'], 'Estado')
+    observaciones: texto_(datos.observaciones, 'Observaciones', { max: 500 }), estado: uno_(datos.estado || 'ACTIVO', ['ACTIVO', 'INACTIVO'], 'Estado'),
+    diasEntrega: numero_(datos.diasEntrega, 'Demora de entrega', DIAS_ENTREGA)
   };
   if (ctx.db.filas('Proveedores').some((x) => x !== previo && normalizar_(x.nombre) === normalizar_(p.nombre))) throw new ErrorApp('DUPLICADO', 'Ya existe un proveedor con ese nombre.');
   if (previo) {
@@ -2569,6 +2593,7 @@ function marcarEstructura_(id) {
 function revisarEstructura_(id) {
   props_().setProperty('ESQUEMA_' + id, '0');
   CacheService.getScriptCache().remove('ESQUEMA_' + id);
+  CacheService.getScriptCache().remove(claveDemanda_(id));
 }
 
 function actualizarCentral_() {
@@ -2636,7 +2661,7 @@ function accionesInventario_() {
   };
 }
 
-/** Punto de reposición de varios productos a la vez. */
+/** Stock mínimo de varios productos a la vez. */
 function guardarUmbrales_(ctx, datos) {
   const items = lista_(datos.items, 'Productos', 300);
   const vistos = {};
@@ -2644,11 +2669,11 @@ function guardarUmbrales_(ctx, datos) {
     const p = ctx.db.porId('Productos', objeto_(it, 'Producto').productoId) || fallo_('Producto inexistente.');
     if (vistos[p.productoId]) fallo_('Producto repetido: ' + p.nombre + '.');
     vistos[p.productoId] = true;
-    const nuevo = numero_(it.puntoReposicion, 'Avisar en, de ' + p.nombre, { min: 0, decimales: 3 });
-    if (nuevo === p.puntoReposicion) return;
-    const antes = p.puntoReposicion;
-    ctx.tx.actualizar('Productos', p.productoId, { puntoReposicion: nuevo, version: p.version + 1, modificadoEn: ctx.ahora });
-    ctx.tx.auditar('UMBRAL_MODIFICADO', 'Producto', p.productoId, { puntoReposicion: antes }, { puntoReposicion: nuevo });
+    const nuevo = numero_(it.stockMinimo, 'Stock mínimo de ' + p.nombre, { min: 0, decimales: 3 });
+    if (nuevo === p.stockMinimo) return;
+    const antes = p.stockMinimo;
+    ctx.tx.actualizar('Productos', p.productoId, { stockMinimo: nuevo, version: p.version + 1, modificadoEn: ctx.ahora });
+    ctx.tx.auditar('UMBRAL_MODIFICADO', 'Producto', p.productoId, { stockMinimo: antes }, { stockMinimo: nuevo });
   });
   if (!ctx.tx.auditorias) fallo_('No hay cambios para guardar.');
   return { cambiados: ctx.tx.auditorias };
@@ -2816,7 +2841,7 @@ function kpis_(ctx, datos) {
   }
   const lista = (o, clave) => Object.keys(o).map((k) => ({ nombre: clave ? clave(k) : k, importe: pesos_(o[k]) })).sort((a, b) => b.importe - a.importe);
 
-  const alertas = activos.map((p) => { const s = stockDe(p); return { producto: nombre(p), stock: s ? s.cantidad : 0, situacion: situacionStock_(p, s ? s.cantidad : 0, s ? ctx.config.inventario.umbralGeneral : null) }; })
+  const alertas = activos.map((p) => { const s = stockDe(p); return { producto: nombre(p), stock: s ? s.cantidad : 0, situacion: situacionStock_(s ? s.cantidad : 0, reposicion_(ctx, p).punto) }; })
     .filter((a) => a.situacion === 'NEGATIVO' || a.situacion === 'CRITICO').sort((a, b) => a.stock - b.stock);
 
   const cantidadVentas = Object.keys(conVenta).length;
@@ -2872,6 +2897,7 @@ function accionesPedidos_() {
   const e = { ambito: 'empresa', escribe: true };
   return {
     'pedidos.preparar': { ambito: 'empresa', permiso: 'pedidos.crear', fn: prepararPedido_ },
+    'pedidos.sugerir': { ambito: 'empresa', permiso: 'pedidos.crear', fn: sugerirPedidos_ },
     'pedidos.listar': { ambito: 'empresa', permiso: 'pedidos.crear', fn: listarPedidos_ },
     'pedidos.detalle': { ambito: 'empresa', permiso: 'pedidos.crear', fn: detallePedido_ },
     'pedidos.guardar': Object.assign({ permiso: 'pedidos.crear', fn: guardarPedidos_ }, e),
@@ -2944,28 +2970,13 @@ function lineasPedido_(ctx, pedidoId) {
   return ctx.db.filas('PedidosDetalle').filter((d) => d.pedidoId === pedidoId && d.estado === 'ACTIVO').sort((a, b) => a.linea - b.linea);
 }
 
-/** Crea un pedido por proveedor elegido, todos con los mismos productos, o corrige uno que todavía no se confirmó. */
+/** Crea un pedido por proveedor elegido, con sus propios productos (destino.items) o los mismos para todos (items), o corrige uno que todavía no se confirmó. */
 function guardarPedidos_(ctx, datos) {
   const previo = datos.pedidoId ? pedidoPara_(ctx, datos.pedidoId, datos.version) : null;
   if (previo && PEDIDO_ABIERTO.indexOf(previo.estado) < 0) fallo_('El pedido ya se confirmó: no se puede modificar.');
   const destinos = lista_(datos.destinos, 'Proveedores', 30);
   if (!destinos.length) fallo_('Elegí al menos un proveedor.');
   if (previo && destinos.length !== 1) fallo_('Un pedido corresponde a un solo proveedor.');
-  const items = lista_(datos.items, 'Productos', 100);
-  if (!items.length) fallo_('Agregá al menos un producto.');
-  const usados = {};
-  const lineas = items.map((it, i) => {
-    const p = ctx.db.porId('Productos', objeto_(it, 'Línea').productoId);
-    if (!p || p.estado !== 'ACTIVO') fallo_('Hay un producto inexistente o inactivo.');
-    const pres = presentacionDe_(ctx, p, it.presentacionId, it.pesoUnidad);
-    const k = p.productoId + '|' + (pres.presentacionId || '');
-    if (usados[k]) fallo_('Producto repetido: ' + p.nombre + '.');
-    usados[k] = true;
-    return {
-      linea: i + 1, productoId: p.productoId, productoNombre: p.nombre, marca: p.marca, presentacionId: pres.presentacionId, presentacionNombre: pres.nombre, factor: pres.factor,
-      cantidad: numero_(it.cantidad, 'Cantidad de ' + p.nombre, { obligatorio: true, mayorQue: 0, decimales: 3, max: 1e6 })
-    };
-  });
   const base = textosPedido_(ctx);
   const textos = {
     introduccion: texto_(datos.introduccion, 'Introducción', { max: 1000 }) || base.introduccion,
@@ -2973,7 +2984,8 @@ function guardarPedidos_(ctx, datos) {
   };
   const vistos = {};
   const pedidos = destinos.map((d) => {
-    const p = ctx.db.porId('Proveedores', objeto_(d, 'Proveedor').proveedorId);
+    const lineas = armarLineasPedido_(ctx, objeto_(d, 'Proveedor').items || datos.items);
+    const p = ctx.db.porId('Proveedores', d.proveedorId);
     if (!p || p.estado !== 'ACTIVO') fallo_('El proveedor no existe o está inactivo.');
     const canal = uno_(d.canal, CANALES_PEDIDO, 'Canal');
     if (vistos[p.proveedorId + canal]) fallo_('Proveedor repetido: ' + p.nombre + '.');
@@ -3000,6 +3012,24 @@ function guardarPedidos_(ctx, datos) {
     return { pedidoId: pedido.pedidoId, numero: pedido.numero };
   });
   return { pedidos };
+}
+
+function armarLineasPedido_(ctx, lista) {
+  const items = lista_(lista, 'Productos', 300);
+  if (!items.length) fallo_('Agregá al menos un producto.');
+  const usados = {};
+  return items.map((it, i) => {
+    const p = ctx.db.porId('Productos', objeto_(it, 'Línea').productoId);
+    if (!p || p.estado !== 'ACTIVO') fallo_('Hay un producto inexistente o inactivo.');
+    const pres = presentacionDe_(ctx, p, it.presentacionId, it.pesoUnidad);
+    const k = p.productoId + '|' + (pres.presentacionId || '');
+    if (usados[k]) fallo_('Producto repetido: ' + p.nombre + '.');
+    usados[k] = true;
+    return {
+      linea: i + 1, productoId: p.productoId, productoNombre: p.nombre, marca: p.marca, presentacionId: pres.presentacionId, presentacionNombre: pres.nombre, factor: pres.factor,
+      cantidad: numero_(it.cantidad, 'Cantidad de ' + p.nombre, { obligatorio: true, mayorQue: 0, decimales: 3, max: 1e6 })
+    };
+  });
 }
 
 function pedidoPara_(ctx, pedidoId, version) {
@@ -3174,6 +3204,7 @@ function accionesProductos_() {
     'productos.guardar': { ambito: 'empresa', permiso: 'productos.editar', escribe: true, fn: guardarProducto_ },
     'productos.revisarImportacion': { ambito: 'empresa', permiso: 'productos.editar', fn: (c, d) => sinCostos_(c, revisarImportacion_(c, d)) },
     'productos.importar': { ambito: 'empresa', permiso: 'productos.editar', escribe: true, fn: importarProductos_ },
+    'productos.asignarProveedor': { ambito: 'empresa', permiso: 'productos.editar', escribe: true, fn: asignarProveedor_ },
     'categorias.guardar': { ambito: 'empresa', permiso: 'productos.editar', escribe: true, fn: guardarCategoria_ },
     'stock.contar': { ambito: 'empresa', permiso: 'stock.ajustar', escribe: true, fn: contarStock_ },
     'stock.ajustar': { ambito: 'empresa', permiso: 'stock.ajustar', escribe: true, fn: ajustarStock_ },
@@ -3194,31 +3225,35 @@ function catalogo_(ctx) {
     (codigos[c.productoId] = codigos[c.productoId] || []).push({ codigoId: c.codigoId, codigo: String(c.codigo), presentacionId: c.presentacionId, cantidad: c.cantidad, origen: c.origen });
   });
   const verCostos = ctx.puede('costos.ver');
+  const verProveedores = ['productos.editar', 'pedidos.crear', 'ingresos.ver'].some(ctx.puede);
   return {
+    proveedores: verProveedores ? ctx.db.filas('Proveedores').map((p) => ({ proveedorId: p.proveedorId, nombre: p.nombre, estado: p.estado })) : [],
     categorias: ctx.db.filas('Categorias'),
     promociones: ctx.db.filas('Promociones').filter((p) => promocionVigente_(ctx, p)).map(promocionPublica_),
     productos: ctx.db.filas('Productos').map((p) => {
       const s = ctx.db.porId('Stock', p.productoId);
+      const repo = reposicion_(ctx, p);
       const r = Object.assign({}, p, {
-        stock: s ? s.cantidad : 0, contado: !!s, situacion: situacionStock_(p, s ? s.cantidad : 0, s ? ctx.config.inventario.umbralGeneral : null), codigos: codigos[p.productoId] || [],
+        stock: s ? s.cantidad : 0, contado: !!s, repo, situacion: situacionStock_(s ? s.cantidad : 0, repo.punto), codigos: codigos[p.productoId] || [],
         presentaciones: presentaciones[p.productoId] || []
       });
       if (!verCostos) delete r.costo;
+      if (!verProveedores) delete r.proveedorId;
+      // Columnas en desuso de planillas anteriores a la 2.4.0.
+      ['stockSeguridad', 'puntoReposicion', 'stockObjetivo'].forEach((k) => delete r[k]);
       return r;
     })
   };
 }
 
-/** Umbral de alerta: punto de reposición; si falta, stock mínimo; si falta, el general de la empresa (solo productos ya contados). */
-function situacionStock_(p, cantidad, general) {
-  const umbral = p.puntoReposicion !== null ? p.puntoReposicion : p.stockMinimo !== null ? p.stockMinimo : general === undefined ? null : general;
+/** punto: el de reposicion_, o null si no hay con qué calcularlo. */
+function situacionStock_(cantidad, punto) {
   if (cantidad < 0) return 'NEGATIVO';
-  if (umbral !== null && cantidad <= umbral) return 'CRITICO';
+  if (punto !== null && cantidad <= punto) return 'CRITICO';
   return cantidad === 0 ? 'SIN_STOCK' : 'NORMAL';
 }
 
 function validarProducto_(ctx, d) {
-  const cant = { min: 0, decimales: 3 };
   return {
     sku: texto_(d.sku, 'SKU', { max: 40 }),
     nombre: texto_(d.nombre, 'Nombre', { obligatorio: true, max: 120 }),
@@ -3228,10 +3263,8 @@ function validarProducto_(ctx, d) {
     unidadBase: elegir_(ctx, 'unidades', d.unidadBase, 'Unidad base').id,
     costo: numero_(d.costo, 'Costo', { min: 0, decimales: 4 }),
     precio: numero_(d.precio, 'Precio', { mayorQue: 0 }),
-    stockMinimo: numero_(d.stockMinimo, 'Stock mínimo', cant),
-    stockSeguridad: numero_(d.stockSeguridad, 'Stock de seguridad', cant),
-    puntoReposicion: numero_(d.puntoReposicion, 'Punto de reposición', cant),
-    stockObjetivo: numero_(d.stockObjetivo, 'Stock objetivo', cant),
+    stockMinimo: numero_(d.stockMinimo, 'Stock mínimo', { min: 0, decimales: 3 }),
+    proveedorId: d.proveedorId ? (ctx.db.porId('Proveedores', d.proveedorId) || fallo_('Proveedor inexistente.')).proveedorId : null,
     kgPorUnidad: numero_(d.kgPorUnidad, 'Peso por unidad', { mayorQue: 0, decimales: 3 }),
     controlaVencimiento: d.controlaVencimiento === true ? true : null,
     revisar: texto_(d.revisar, 'A revisar', { max: 300 }),
@@ -3271,6 +3304,25 @@ function guardarProducto_(ctx, datos) {
   guardarPresentaciones_(ctx, productoId, lista_(datos.presentaciones || [], 'Presentaciones', 30));
   if (!ctx.tx.auditorias) fallo_('No hay cambios para guardar.');
   return { productoId };
+}
+
+/** Mismo proveedor para varios productos a la vez; sin proveedorId, los deja sin asignar. */
+function asignarProveedor_(ctx, datos) {
+  const prv = datos.proveedorId ? ctx.db.porId('Proveedores', datos.proveedorId) : null;
+  if (datos.proveedorId && (!prv || prv.estado !== 'ACTIVO')) fallo_('El proveedor no existe o está inactivo.');
+  const nuevo = prv ? prv.proveedorId : null;
+  const antes = {};
+  lista_(datos.productoIds, 'Productos', 300).forEach((id) => {
+    const p = ctx.db.porId('Productos', id) || fallo_('Producto inexistente.');
+    if (p.proveedorId === nuevo) return;
+    const previo = p.proveedorId || 'sin proveedor';
+    (antes[previo] = antes[previo] || []).push(p.productoId);
+    ctx.tx.actualizar('Productos', p.productoId, { proveedorId: nuevo, version: p.version + 1, modificadoEn: ctx.ahora });
+  });
+  const cambiados = Object.keys(antes).reduce((a, k) => a + antes[k].length, 0);
+  if (!cambiados) fallo_('No hay cambios para guardar.');
+  ctx.tx.auditar('PROVEEDOR_ASIGNADO', 'Proveedor', nuevo || '-', antes, { proveedor: prv ? prv.nombre : null, productos: cambiados });
+  return { cambiados };
 }
 
 function guardarPresentaciones_(ctx, productoId, lista) {
@@ -3512,11 +3564,14 @@ function revisarImportacion_(ctx, datos) {
       const unidad = normalizar_(f.unidad || (previo ? previo.unidadBase : 'unidad'));
       const u = ctx.config.unidades.find((x) => x.activo && (normalizar_(x.nombre) === unidad || x.id === unidad));
       if (!u) fallo_('Unidad desconocida: ' + f.unidad + '.');
+      const nombrePrv = texto_(f.proveedor, 'Proveedor', { max: 120 });
+      const prv = nombrePrv && ctx.db.filas('Proveedores').find((x) => normalizar_(x.nombre) === normalizar_(nombrePrv) && x.estado === 'ACTIVO');
+      if (nombrePrv && !prv) fallo_('No hay un proveedor activo llamado ' + nombrePrv + '. Cargalo primero en Proveedores.');
       const dado = (v, k) => (v !== undefined && v !== null && v !== '' ? v : previo ? previo[k] : v);
       r.producto = validarProducto_(ctx, Object.assign({}, previo || {}, {
         sku: dado(f.sku, 'sku'), nombre: previo ? f.nuevoNombre || (renombra ? f.nombre : previo.nombre) : f.nombre, marca: dado(f.nuevaMarca || (previo ? null : f.marca), 'marca'),
         descripcion: dado(f.descripcion, 'descripcion'), unidadBase: u.id, precio: dado(f.precio, 'precio'), costo: dado(f.costo, 'costo'),
-        kgPorUnidad: dado(f.kgPorUnidad, 'kgPorUnidad'), revisar: f.revisar === BORRAR_NOTA ? null : dado(f.revisar, 'revisar'),
+        kgPorUnidad: dado(f.kgPorUnidad, 'kgPorUnidad'), stockMinimo: dado(f.stockMinimo, 'stockMinimo'), proveedorId: prv ? prv.proveedorId : previo ? previo.proveedorId : null, revisar: f.revisar === BORRAR_NOTA ? null : dado(f.revisar, 'revisar'),
         categoriaId: existente && !yaEsta ? existente.categoriaId : previo ? previo.categoriaId : null
       }));
       const nombrePres = texto_(f.presentacion, 'Presentación', { max: 60 });
@@ -3571,6 +3626,9 @@ function compararImportacion_(ctx, r, previo, presPrevia) {
   anotar('Precio', previo.precio, p.precio);
   anotar('Costo', previo.costo, p.costo);
   anotar('Kg por unidad', previo.kgPorUnidad, p.kgPorUnidad);
+  anotar('Stock mínimo', previo.stockMinimo, p.stockMinimo);
+  const nombrePrv = (id) => { const x = id && ctx.db.porId('Proveedores', id); return x ? x.nombre : null; };
+  anotar('Proveedor', nombrePrv(previo.proveedorId), nombrePrv(p.proveedorId));
   anotar('Descripción', previo.descripcion, p.descripcion);
   anotar('A revisar', previo.revisar, p.revisar);
   if (r.codigo) anotar('Código de barras', null, r.codigo);
@@ -3726,6 +3784,230 @@ function guardarPrecioCliente_(ctx, datos) {
   }
   ctx.tx.auditar('PRECIO_CLIENTE', 'Cliente', datos.clienteId, { precio: vigente }, { producto: a.producto.nombre, presentacion: a.pres.nombre, precio });
   return {};
+}
+
+// ===== Reposicion.js =====
+/**
+ * Reposición automática. La persona carga solo el stock mínimo; lo demás se calcula por producto con sus ventas:
+ *  1. Ventas confirmadas (también las importadas) agrupadas por semana, hasta 26 semanas y sin contar el día en curso.
+ *     Las semanas sin ventas valen cero. Se cuentan desde el primer movimiento del producto, y desde que la empresa registra ventas.
+ *  2. Regresión lineal por mínimos cuadrados. La recta da la venta esperada; los residuos, cuánto suele apartarse la realidad.
+ *  3. Punto de reposición = venta esperada durante la demora del proveedor + colchón.
+ *     Stock objetivo = venta esperada durante la demora y los días que tiene que alcanzar el pedido (3 demoras, con un mínimo) + colchón.
+ *     Colchón = lo mayor entre el stock mínimo y el margen estadístico (error de predicción al nivel de confianza elegido).
+ *  4. Hasta 60 días corridos después del primer movimiento manda el stock mínimo: se repone al llegar a él y hasta el doble.
+ *     Si falta, vale el mínimo general.
+ *  5. Demora, cobertura y consumo diario se miden en días hábiles, 5 por semana.
+ */
+const SEMANAS_MAX = 26;
+const SEMANAS_MIN = 8;
+const DIAS_HISTORIAL = 60;
+const DIAS_HABILES = 5;
+const DEMORAS_POR_PEDIDO = 3;
+const DIAS_ENTREGA = { min: 0, max: 120, decimales: 0 };
+const DIAS_COBERTURA = { min: 1, max: 120, decimales: 0 };
+const FACTOR_CONFIANZA = { 90: 1.2816, 95: 1.6449, 98: 2.0537 };
+
+/** Recta ajustada a las ventas semanales y[0..n-1], con n >= 3: nivel medio, pendiente y desvío de los residuos. */
+function ajustarVentas_(y) {
+  const n = y.length;
+  const media = y.reduce((a, v) => a + v, 0) / n;
+  const centro = (n - 1) / 2;
+  const sxx = (n * (n * n - 1)) / 12;
+  const b = y.reduce((a, v, i) => a + (i - centro) * (v - media), 0) / sxx;
+  const sse = y.reduce((a, v, i) => a + Math.pow(v - media - b * (i - centro), 2), 0);
+  return { n, media: redondear_(media, 4), b: redondear_(b, 5), s: redondear_(Math.sqrt(sse / (n - 2)), 4) };
+}
+
+/** Venta esperada en los próximos `dias` hábiles y su desvío, incluida la incertidumbre de la propia recta. Una tendencia en baja se corta en cero. */
+function pronosticar_(m, dias) {
+  const h = dias / DIAS_HABILES;
+  const inicio = m.media + m.b * (m.n / 2); // valor de la recta hoy, al terminar la última semana
+  const fin = inicio + m.b * h;
+  let total = ((inicio + fin) / 2) * h;
+  if (inicio <= 0 && fin <= 0) total = 0;
+  else if (fin < 0) total = (inicio * inicio) / (-2 * m.b);
+  else if (inicio < 0) total = (fin * fin) / (2 * m.b);
+  const lejos = (m.n + h) / 2;
+  const sxx = (m.n * (m.n * m.n - 1)) / 12;
+  return { venta: total, desvio: m.s * Math.sqrt(h + h * h * (1 / m.n + (lejos * lejos) / sxx)) };
+}
+
+/**
+ * Punto de reposición y stock objetivo. calc: { venta, margen, ventaTotal, margenTotal } o null si falta historial.
+ * Se comparte con el navegador, para probar un stock mínimo antes de guardarlo.
+ */
+function reposicionDe_(calc, minimo, general, entero) {
+  const arriba = (n) => (entero ? Math.ceil(n - 1e-6) : Math.ceil(n * 10 - 1e-6) / 10) || 0;
+  if (!calc) {
+    const base = minimo !== null ? minimo : general;
+    return { punto: base, objetivo: base === null ? null : redondear_(base * 2, 3) };
+  }
+  const punto = arriba(calc.venta + Math.max(minimo || 0, calc.margen));
+  const objetivo = arriba(calc.ventaTotal + Math.max(minimo || 0, calc.margenTotal));
+  return punto || minimo !== null ? { punto, objetivo } : { punto: null, objetivo: null };
+}
+
+/** Los litros y kilos admiten fracción; el resto se compra entero. */
+function seFracciona_(unidadBase) { return unidadBase === 'kg' || unidadBase === 'litro'; }
+
+function claveDemanda_(empresaId) { return 'DEMANDA_' + empresaId; }
+
+/** Recta de cada producto. Cambia una vez por día, así que se guarda en caché; una venta anulada o importada la descarta. */
+function demanda_(ctx) {
+  if (ctx.demanda) return ctx.demanda;
+  const cache = CacheService.getScriptCache();
+  const marca = VERSION_APP + '|' + ctx.hoy;
+  const guardada = cache.get(claveDemanda_(ctx.empresaId));
+  if (guardada) {
+    const g = JSON.parse(guardada);
+    if (g.marca === marca) return (ctx.demanda = g.productos);
+  }
+  const ayer = sumarDias_(ctx.hoy, -1);
+  const atras = {}, fechas = {};
+  let primera = null;
+  ctx.db.filas('Ventas').forEach((v) => {
+    if (v.estado !== 'CONFIRMADA' || v.fecha > ayer) return;
+    fechas[v.ventaId] = v.fecha;
+    if (!primera || v.fecha < primera) primera = v.fecha;
+    if (!(v.fecha in atras)) atras[v.fecha] = Math.floor(diasEntre_(v.fecha, ayer) / 7);
+  });
+  const ventas = {}, desde = {};
+  ctx.db.filas('VentasDetalle').forEach((d) => {
+    const f = fechas[d.ventaId];
+    if (!f) return;
+    if (!desde[d.productoId] || f < desde[d.productoId]) desde[d.productoId] = f;
+    if (atras[f] >= SEMANAS_MAX) return;
+    const s = ventas[d.productoId] = ventas[d.productoId] || {};
+    s[atras[f]] = (s[atras[f]] || 0) + d.cantidadBase;
+  });
+  ctx.db.filas('MovStock').forEach((m) => { if (!desde[m.productoId] || m.fecha < desde[m.productoId]) desde[m.productoId] = m.fecha; });
+  const productos = {};
+  ctx.db.filas('Productos').forEach((p) => {
+    if (!desde[p.productoId] || desde[p.productoId] > ayer) return;
+    const dias = diasEntre_(desde[p.productoId], ctx.hoy);
+    if (dias < DIAS_HISTORIAL || !primera) { productos[p.productoId] = { dias }; return; }
+    const inicio = desde[p.productoId] < primera ? primera : desde[p.productoId];
+    const n = Math.min(SEMANAS_MAX, Math.floor((diasEntre_(inicio, ayer) + 1) / 7));
+    const y = [];
+    for (let k = n - 1; k >= 0; k--) y.push((ventas[p.productoId] || {})[k] || 0);
+    // Con la empresa recién empezando a registrar ventas, las semanas anteriores no son ventas en cero: son datos que faltan.
+    productos[p.productoId] = n < SEMANAS_MIN ? { dias } : Object.assign({ dias }, ajustarVentas_(y));
+  });
+  const texto = JSON.stringify({ marca, productos });
+  if (texto.length < 90000) cache.put(claveDemanda_(ctx.empresaId), texto, 21600);
+  return (ctx.demanda = productos);
+}
+
+/** Tras confirmar una escritura: si tocó ventas de días anteriores, el historial guardado deja de valer. */
+function revisarDemanda_(ctx) {
+  const vieja = ctx.tx.altas.some((a) => a.tabla === 'Ventas' && a.fila.fecha < ctx.hoy) || Array.from(ctx.tx.cambios.values()).some((c) => c.tabla === 'Ventas');
+  if (vieja) CacheService.getScriptCache().remove(claveDemanda_(ctx.empresaId));
+}
+
+/** Días hábiles que tarda un proveedor y para cuántos tiene que alcanzar cada pedido. Un viaje largo se compensa trayendo más. */
+function plazos_(ctx, prv) {
+  const c = ctx.config.reposicion;
+  const propia = prv && prv.diasEntrega !== null && prv.diasEntrega !== undefined ? prv.diasEntrega : c.diasEntrega;
+  // El stock se mira una vez por día: aun si se retira en el acto, pasa un día.
+  const demora = Math.max(1, propia);
+  return { demora, cobertura: Math.max(c.diasCobertura, DEMORAS_POR_PEDIDO * demora) };
+}
+
+/** Reposición de un producto: { punto, objetivo, calc, dias (desde el primer movimiento), semanas, diario, tendencia }. */
+function reposicion_(ctx, p) {
+  const prv = p.proveedorId ? ctx.db.porId('Proveedores', p.proveedorId) : null;
+  const m = demanda_(ctx)[p.productoId] || { dias: 0 };
+  let calc = null;
+  if (m.media !== undefined) {
+    const { demora, cobertura } = plazos_(ctx, prv);
+    const z = FACTOR_CONFIANZA[ctx.config.reposicion.confianza];
+    const corto = pronosticar_(m, demora), largo = pronosticar_(m, demora + cobertura);
+    calc = { venta: redondear_(corto.venta, 3), margen: redondear_(z * corto.desvio, 3), ventaTotal: redondear_(largo.venta, 3), margenTotal: redondear_(z * largo.desvio, 3) };
+  }
+  const general = ctx.db.porId('Stock', p.productoId) ? ctx.config.inventario.umbralGeneral : null;
+  const r = Object.assign(reposicionDe_(calc, p.stockMinimo, general, !seFracciona_(p.unidadBase)), { calc, dias: m.dias });
+  if (calc) { r.semanas = m.n; r.diario = redondear_(m.media / DIAS_HABILES, 2); r.tendencia = redondear_(m.b / DIAS_HABILES, 3); }
+  return r;
+}
+
+/* ---- Pedidos sugeridos ---- */
+
+const DIAS_PEDIDO_VIGENTE = 30;
+
+/**
+ * Mercadería que ya se pidió y no llegó, en unidad base: lo pendiente de recibir en Ingresos y los pedidos sin descartar.
+ * Un pedido enviado deja de contar cuando se registra un ingreso posterior con ese producto, o a los 30 días.
+ */
+function enCamino_(ctx) {
+  const r = {};
+  const sumar = (id, n) => { if (n > 0) r[id] = redondear_((r[id] || 0) + n, 3); };
+  const ingresos = {}, ultimo = {};
+  ctx.db.filas('Ingresos').forEach((i) => { if (i.estado === 'CONFIRMADO') ingresos[i.ingresoId] = i; });
+  ctx.db.filas('IngresosDetalle').forEach((d) => {
+    const i = ingresos[d.ingresoId];
+    if (!i) return;
+    if (!ultimo[d.productoId] || i.fechaHora > ultimo[d.productoId]) ultimo[d.productoId] = i.fechaHora;
+    sumar(d.productoId, d.cantidadBase - d.recibidaBase - (d.canceladaBase || 0));
+  });
+  const limite = sumarDias_(ctx.hoy, -DIAS_PEDIDO_VIGENTE);
+  const pedidos = {};
+  ctx.db.filas('Pedidos').forEach((p) => { if (p.estado !== 'DESCARTADO' && !(p.estado === 'ENVIADO' && p.fecha < limite)) pedidos[p.pedidoId] = p; });
+  ctx.db.filas('PedidosDetalle').forEach((d) => {
+    const p = pedidos[d.pedidoId];
+    if (!p || d.estado !== 'ACTIVO' || (p.estado === 'ENVIADO' && ultimo[d.productoId] >= p.enviadoEn)) return;
+    sumar(d.productoId, d.cantidad * d.factor);
+  });
+  return r;
+}
+
+/** Cómo se compró la última vez; si nunca se compró, el pack más chico; si no tiene packs, la unidad base. */
+function presentacionDeCompra_(ctx) {
+  const ultima = {}, chica = {};
+  ['PedidosDetalle', 'IngresosDetalle'].forEach((t) => ctx.db.filas(t).forEach((d) => { ultima[d.productoId] = d.presentacionId || ''; }));
+  ctx.db.filas('Presentaciones').forEach((x) => {
+    if (x.estado === 'ACTIVO' && x.factor > 1 && (!chica[x.productoId] || x.factor < chica[x.productoId].factor)) chica[x.productoId] = x;
+  });
+  return (p) => {
+    const id = ultima[p.productoId];
+    if (id === '' || id === ALTERNATIVA) return null;
+    const x = id && ctx.db.porId('Presentaciones', id);
+    return x && x.estado === 'ACTIVO' ? x : chica[p.productoId] || null;
+  };
+}
+
+/**
+ * Lo que hay que reponer, agrupado por proveedor. No guarda ni envía nada: es el borrador que la persona ajusta.
+ * Si hay que ir a un proveedor, se suman sus otros productos que llegarían al punto de reposición antes de la mitad de lo que
+ * cubre un pedido: así el viaje no es por un solo artículo ni hay que repetirlo a los pocos días.
+ */
+function sugerirPedidos_(ctx) {
+  const camino = enCamino_(ctx);
+  const compra = presentacionDeCompra_(ctx);
+  const grupos = {}, sinProveedor = [];
+  ctx.db.filas('Productos').filter((p) => p.estado === 'ACTIVO').forEach((p) => {
+    const r = reposicion_(ctx, p);
+    if (r.punto === null) return;
+    const s = ctx.db.porId('Stock', p.productoId);
+    // Un stock negativo es un error de registro, no mercadería que falte comprar.
+    const disponible = redondear_(Math.max(0, s ? s.cantidad : 0) + (camino[p.productoId] || 0), 3);
+    const falta = redondear_(r.objetivo - disponible, 3);
+    const cerca = r.calc ? (r.calc.ventaTotal - r.calc.venta) / 2 : 0;
+    const completa = disponible > r.punto;
+    if (disponible > r.punto + cerca || !(falta > 0)) return;
+    const x = compra(p);
+    const cantidad = falta / (x ? x.factor : 1);
+    const item = {
+      productoId: p.productoId, nombre: p.nombre, marca: p.marca, stock: s ? s.cantidad : 0, contado: !!s, camino: camino[p.productoId] || 0, punto: r.punto, objetivo: r.objetivo,
+      porVentas: !!r.calc, completa, falta, presentacionId: x ? x.presentacionId : null, cantidad: !x && seFracciona_(p.unidadBase) ? falta : Math.ceil(cantidad - 1e-6)
+    };
+    const prv = p.proveedorId ? ctx.db.porId('Proveedores', p.proveedorId) : null;
+    if (prv && prv.estado === 'ACTIVO') (grupos[prv.proveedorId] = grupos[prv.proveedorId] || []).push(item);
+    else if (!completa) sinProveedor.push(item);
+  });
+  const base = prepararPedido_(ctx);
+  return { textos: base.textos, proveedores: base.proveedores.filter((p) => grupos[p.proveedorId] && grupos[p.proveedorId].some((i) => !i.completa))
+    .map((p) => Object.assign({ items: grupos[p.proveedorId].sort((a, b) => a.completa - b.completa) }, plazos_(ctx, ctx.db.porId('Proveedores', p.proveedorId)), p)), sinProveedor };
 }
 
 // ===== Respaldos.js =====

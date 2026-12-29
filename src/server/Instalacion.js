@@ -46,6 +46,7 @@ function marcarEstructura_(id) {
 function revisarEstructura_(id) {
   props_().setProperty('ESQUEMA_' + id, '0');
   CacheService.getScriptCache().remove('ESQUEMA_' + id);
+  CacheService.getScriptCache().remove(claveDemanda_(id));
 }
 
 function actualizarCentral_() {

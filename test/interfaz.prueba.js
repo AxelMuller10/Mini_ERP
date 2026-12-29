@@ -130,7 +130,7 @@ grabarCamara();
 
   // Alertas: probar antes de guardar
   await menu(a, 'Inventarios'); await a.click('main >> button:text-is("Alertas")');
-  await a.getByLabel('Umbral general').fill('12');
+  await a.getByLabel('Stock mínimo general').fill('12');
   await a.waitForSelector('text=1 producto avisaría');
   await a.click('main >> button:text-is("Guardar")'); await a.waitForSelector('text=Alertas guardadas.'); await foto(a, '03d-alertas');
 

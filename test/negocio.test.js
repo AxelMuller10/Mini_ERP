@@ -6,7 +6,7 @@ const { escenario } = require('./simulador');
 function base() {
   const e = escenario();
   const p = (d) => e.admin.ok('productos.guardar', Object.assign({ unidadBase: 'unidad' }, d)).productoId;
-  e.cola = p({ sku: 'COLA', nombre: 'Demo cola', precio: 1000, costo: 600, puntoReposicion: 5, presentaciones: [{ nombre: 'Pack x6', factor: 6, precio: 5500 }] });
+  e.cola = p({ sku: 'COLA', nombre: 'Demo cola', precio: 1000, costo: 600, stockMinimo: 5, presentaciones: [{ nombre: 'Pack x6', factor: 6, precio: 5500 }] });
   e.agua = p({ sku: 'AGUA', nombre: 'Demo agua', precio: 333.33 });
   e.admin.ok('stock.contar', { items: [{ productoId: e.cola, contado: 20 }, { productoId: e.agua, contado: 10 }] });
   e.pack = e.admin.ok('productos.catalogo').productos.find((x) => x.productoId === e.cola).presentaciones[0].presentacionId;

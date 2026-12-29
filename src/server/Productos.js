@@ -5,6 +5,7 @@ function accionesProductos_() {
     'productos.guardar': { ambito: 'empresa', permiso: 'productos.editar', escribe: true, fn: guardarProducto_ },
     'productos.revisarImportacion': { ambito: 'empresa', permiso: 'productos.editar', fn: (c, d) => sinCostos_(c, revisarImportacion_(c, d)) },
     'productos.importar': { ambito: 'empresa', permiso: 'productos.editar', escribe: true, fn: importarProductos_ },
+    'productos.asignarProveedor': { ambito: 'empresa', permiso: 'productos.editar', escribe: true, fn: asignarProveedor_ },
     'categorias.guardar': { ambito: 'empresa', permiso: 'productos.editar', escribe: true, fn: guardarCategoria_ },
     'stock.contar': { ambito: 'empresa', permiso: 'stock.ajustar', escribe: true, fn: contarStock_ },
     'stock.ajustar': { ambito: 'empresa', permiso: 'stock.ajustar', escribe: true, fn: ajustarStock_ },
@@ -25,31 +26,35 @@ function catalogo_(ctx) {
     (codigos[c.productoId] = codigos[c.productoId] || []).push({ codigoId: c.codigoId, codigo: String(c.codigo), presentacionId: c.presentacionId, cantidad: c.cantidad, origen: c.origen });
   });
   const verCostos = ctx.puede('costos.ver');
+  const verProveedores = ['productos.editar', 'pedidos.crear', 'ingresos.ver'].some(ctx.puede);
   return {
+    proveedores: verProveedores ? ctx.db.filas('Proveedores').map((p) => ({ proveedorId: p.proveedorId, nombre: p.nombre, estado: p.estado })) : [],
     categorias: ctx.db.filas('Categorias'),
     promociones: ctx.db.filas('Promociones').filter((p) => promocionVigente_(ctx, p)).map(promocionPublica_),
     productos: ctx.db.filas('Productos').map((p) => {
       const s = ctx.db.porId('Stock', p.productoId);
+      const repo = reposicion_(ctx, p);
       const r = Object.assign({}, p, {
-        stock: s ? s.cantidad : 0, contado: !!s, situacion: situacionStock_(p, s ? s.cantidad : 0, s ? ctx.config.inventario.umbralGeneral : null), codigos: codigos[p.productoId] || [],
+        stock: s ? s.cantidad : 0, contado: !!s, repo, situacion: situacionStock_(s ? s.cantidad : 0, repo.punto), codigos: codigos[p.productoId] || [],
         presentaciones: presentaciones[p.productoId] || []
       });
       if (!verCostos) delete r.costo;
+      if (!verProveedores) delete r.proveedorId;
+      // Columnas en desuso de planillas anteriores a la 2.4.0.
+      ['stockSeguridad', 'puntoReposicion', 'stockObjetivo'].forEach((k) => delete r[k]);
       return r;
     })
   };
 }
 
-/** Umbral de alerta: punto de reposición; si falta, stock mínimo; si falta, el general de la empresa (solo productos ya contados). */
-function situacionStock_(p, cantidad, general) {
-  const umbral = p.puntoReposicion !== null ? p.puntoReposicion : p.stockMinimo !== null ? p.stockMinimo : general === undefined ? null : general;
+/** punto: el de reposicion_, o null si no hay con qué calcularlo. */
+function situacionStock_(cantidad, punto) {
   if (cantidad < 0) return 'NEGATIVO';
-  if (umbral !== null && cantidad <= umbral) return 'CRITICO';
+  if (punto !== null && cantidad <= punto) return 'CRITICO';
   return cantidad === 0 ? 'SIN_STOCK' : 'NORMAL';
 }
 
 function validarProducto_(ctx, d) {
-  const cant = { min: 0, decimales: 3 };
   return {
     sku: texto_(d.sku, 'SKU', { max: 40 }),
     nombre: texto_(d.nombre, 'Nombre', { obligatorio: true, max: 120 }),
@@ -59,10 +64,8 @@ function validarProducto_(ctx, d) {
     unidadBase: elegir_(ctx, 'unidades', d.unidadBase, 'Unidad base').id,
     costo: numero_(d.costo, 'Costo', { min: 0, decimales: 4 }),
     precio: numero_(d.precio, 'Precio', { mayorQue: 0 }),
-    stockMinimo: numero_(d.stockMinimo, 'Stock mínimo', cant),
-    stockSeguridad: numero_(d.stockSeguridad, 'Stock de seguridad', cant),
-    puntoReposicion: numero_(d.puntoReposicion, 'Punto de reposición', cant),
-    stockObjetivo: numero_(d.stockObjetivo, 'Stock objetivo', cant),
+    stockMinimo: numero_(d.stockMinimo, 'Stock mínimo', { min: 0, decimales: 3 }),
+    proveedorId: d.proveedorId ? (ctx.db.porId('Proveedores', d.proveedorId) || fallo_('Proveedor inexistente.')).proveedorId : null,
     kgPorUnidad: numero_(d.kgPorUnidad, 'Peso por unidad', { mayorQue: 0, decimales: 3 }),
     controlaVencimiento: d.controlaVencimiento === true ? true : null,
     revisar: texto_(d.revisar, 'A revisar', { max: 300 }),
@@ -102,6 +105,25 @@ function guardarProducto_(ctx, datos) {
   guardarPresentaciones_(ctx, productoId, lista_(datos.presentaciones || [], 'Presentaciones', 30));
   if (!ctx.tx.auditorias) fallo_('No hay cambios para guardar.');
   return { productoId };
+}
+
+/** Mismo proveedor para varios productos a la vez; sin proveedorId, los deja sin asignar. */
+function asignarProveedor_(ctx, datos) {
+  const prv = datos.proveedorId ? ctx.db.porId('Proveedores', datos.proveedorId) : null;
+  if (datos.proveedorId && (!prv || prv.estado !== 'ACTIVO')) fallo_('El proveedor no existe o está inactivo.');
+  const nuevo = prv ? prv.proveedorId : null;
+  const antes = {};
+  lista_(datos.productoIds, 'Productos', 300).forEach((id) => {
+    const p = ctx.db.porId('Productos', id) || fallo_('Producto inexistente.');
+    if (p.proveedorId === nuevo) return;
+    const previo = p.proveedorId || 'sin proveedor';
+    (antes[previo] = antes[previo] || []).push(p.productoId);
+    ctx.tx.actualizar('Productos', p.productoId, { proveedorId: nuevo, version: p.version + 1, modificadoEn: ctx.ahora });
+  });
+  const cambiados = Object.keys(antes).reduce((a, k) => a + antes[k].length, 0);
+  if (!cambiados) fallo_('No hay cambios para guardar.');
+  ctx.tx.auditar('PROVEEDOR_ASIGNADO', 'Proveedor', nuevo || '-', antes, { proveedor: prv ? prv.nombre : null, productos: cambiados });
+  return { cambiados };
 }
 
 function guardarPresentaciones_(ctx, productoId, lista) {
@@ -343,11 +365,14 @@ function revisarImportacion_(ctx, datos) {
       const unidad = normalizar_(f.unidad || (previo ? previo.unidadBase : 'unidad'));
       const u = ctx.config.unidades.find((x) => x.activo && (normalizar_(x.nombre) === unidad || x.id === unidad));
       if (!u) fallo_('Unidad desconocida: ' + f.unidad + '.');
+      const nombrePrv = texto_(f.proveedor, 'Proveedor', { max: 120 });
+      const prv = nombrePrv && ctx.db.filas('Proveedores').find((x) => normalizar_(x.nombre) === normalizar_(nombrePrv) && x.estado === 'ACTIVO');
+      if (nombrePrv && !prv) fallo_('No hay un proveedor activo llamado ' + nombrePrv + '. Cargalo primero en Proveedores.');
       const dado = (v, k) => (v !== undefined && v !== null && v !== '' ? v : previo ? previo[k] : v);
       r.producto = validarProducto_(ctx, Object.assign({}, previo || {}, {
         sku: dado(f.sku, 'sku'), nombre: previo ? f.nuevoNombre || (renombra ? f.nombre : previo.nombre) : f.nombre, marca: dado(f.nuevaMarca || (previo ? null : f.marca), 'marca'),
         descripcion: dado(f.descripcion, 'descripcion'), unidadBase: u.id, precio: dado(f.precio, 'precio'), costo: dado(f.costo, 'costo'),
-        kgPorUnidad: dado(f.kgPorUnidad, 'kgPorUnidad'), revisar: f.revisar === BORRAR_NOTA ? null : dado(f.revisar, 'revisar'),
+        kgPorUnidad: dado(f.kgPorUnidad, 'kgPorUnidad'), stockMinimo: dado(f.stockMinimo, 'stockMinimo'), proveedorId: prv ? prv.proveedorId : previo ? previo.proveedorId : null, revisar: f.revisar === BORRAR_NOTA ? null : dado(f.revisar, 'revisar'),
         categoriaId: existente && !yaEsta ? existente.categoriaId : previo ? previo.categoriaId : null
       }));
       const nombrePres = texto_(f.presentacion, 'Presentación', { max: 60 });
@@ -402,6 +427,9 @@ function compararImportacion_(ctx, r, previo, presPrevia) {
   anotar('Precio', previo.precio, p.precio);
   anotar('Costo', previo.costo, p.costo);
   anotar('Kg por unidad', previo.kgPorUnidad, p.kgPorUnidad);
+  anotar('Stock mínimo', previo.stockMinimo, p.stockMinimo);
+  const nombrePrv = (id) => { const x = id && ctx.db.porId('Proveedores', id); return x ? x.nombre : null; };
+  anotar('Proveedor', nombrePrv(previo.proveedorId), nombrePrv(p.proveedorId));
   anotar('Descripción', previo.descripcion, p.descripcion);
   anotar('A revisar', previo.revisar, p.revisar);
   if (r.codigo) anotar('Código de barras', null, r.codigo);

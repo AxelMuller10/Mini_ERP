@@ -155,7 +155,7 @@ test('actualizar una empresa creada con el esquema 1 suma lo nuevo sin tocar ven
   assert.deepEqual(r.problemas, []);
   assert.match(r.cambios.shift(), /^respaldo previo: RUNO antes de la /);
   assert.deepEqual(r.cambios, ['VentasDetalle: promocionId, descuentoNombre', 'hoja Promociones', 'hoja PreciosCliente', 'hoja Arqueos']);
-  assert.equal(e.g.tabla(e.ssA, 'Esquema')[0].valor, 5);
+  assert.equal(e.g.tabla(e.ssA, 'Esquema')[0].valor, 6);
   assert.equal(e.g.tabla(e.ssA, 'VentasDetalle')[0].neto, 1000);
   e.vender(1000, [e.cant(1)]);
 });

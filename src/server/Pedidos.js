@@ -12,6 +12,7 @@ function accionesPedidos_() {
   const e = { ambito: 'empresa', escribe: true };
   return {
     'pedidos.preparar': { ambito: 'empresa', permiso: 'pedidos.crear', fn: prepararPedido_ },
+    'pedidos.sugerir': { ambito: 'empresa', permiso: 'pedidos.crear', fn: sugerirPedidos_ },
     'pedidos.listar': { ambito: 'empresa', permiso: 'pedidos.crear', fn: listarPedidos_ },
     'pedidos.detalle': { ambito: 'empresa', permiso: 'pedidos.crear', fn: detallePedido_ },
     'pedidos.guardar': Object.assign({ permiso: 'pedidos.crear', fn: guardarPedidos_ }, e),
@@ -84,28 +85,13 @@ function lineasPedido_(ctx, pedidoId) {
   return ctx.db.filas('PedidosDetalle').filter((d) => d.pedidoId === pedidoId && d.estado === 'ACTIVO').sort((a, b) => a.linea - b.linea);
 }
 
-/** Crea un pedido por proveedor elegido, todos con los mismos productos, o corrige uno que todavía no se confirmó. */
+/** Crea un pedido por proveedor elegido, con sus propios productos (destino.items) o los mismos para todos (items), o corrige uno que todavía no se confirmó. */
 function guardarPedidos_(ctx, datos) {
   const previo = datos.pedidoId ? pedidoPara_(ctx, datos.pedidoId, datos.version) : null;
   if (previo && PEDIDO_ABIERTO.indexOf(previo.estado) < 0) fallo_('El pedido ya se confirmó: no se puede modificar.');
   const destinos = lista_(datos.destinos, 'Proveedores', 30);
   if (!destinos.length) fallo_('Elegí al menos un proveedor.');
   if (previo && destinos.length !== 1) fallo_('Un pedido corresponde a un solo proveedor.');
-  const items = lista_(datos.items, 'Productos', 100);
-  if (!items.length) fallo_('Agregá al menos un producto.');
-  const usados = {};
-  const lineas = items.map((it, i) => {
-    const p = ctx.db.porId('Productos', objeto_(it, 'Línea').productoId);
-    if (!p || p.estado !== 'ACTIVO') fallo_('Hay un producto inexistente o inactivo.');
-    const pres = presentacionDe_(ctx, p, it.presentacionId, it.pesoUnidad);
-    const k = p.productoId + '|' + (pres.presentacionId || '');
-    if (usados[k]) fallo_('Producto repetido: ' + p.nombre + '.');
-    usados[k] = true;
-    return {
-      linea: i + 1, productoId: p.productoId, productoNombre: p.nombre, marca: p.marca, presentacionId: pres.presentacionId, presentacionNombre: pres.nombre, factor: pres.factor,
-      cantidad: numero_(it.cantidad, 'Cantidad de ' + p.nombre, { obligatorio: true, mayorQue: 0, decimales: 3, max: 1e6 })
-    };
-  });
   const base = textosPedido_(ctx);
   const textos = {
     introduccion: texto_(datos.introduccion, 'Introducción', { max: 1000 }) || base.introduccion,
@@ -113,7 +99,8 @@ function guardarPedidos_(ctx, datos) {
   };
   const vistos = {};
   const pedidos = destinos.map((d) => {
-    const p = ctx.db.porId('Proveedores', objeto_(d, 'Proveedor').proveedorId);
+    const lineas = armarLineasPedido_(ctx, objeto_(d, 'Proveedor').items || datos.items);
+    const p = ctx.db.porId('Proveedores', d.proveedorId);
     if (!p || p.estado !== 'ACTIVO') fallo_('El proveedor no existe o está inactivo.');
     const canal = uno_(d.canal, CANALES_PEDIDO, 'Canal');
     if (vistos[p.proveedorId + canal]) fallo_('Proveedor repetido: ' + p.nombre + '.');
@@ -140,6 +127,24 @@ function guardarPedidos_(ctx, datos) {
     return { pedidoId: pedido.pedidoId, numero: pedido.numero };
   });
   return { pedidos };
+}
+
+function armarLineasPedido_(ctx, lista) {
+  const items = lista_(lista, 'Productos', 300);
+  if (!items.length) fallo_('Agregá al menos un producto.');
+  const usados = {};
+  return items.map((it, i) => {
+    const p = ctx.db.porId('Productos', objeto_(it, 'Línea').productoId);
+    if (!p || p.estado !== 'ACTIVO') fallo_('Hay un producto inexistente o inactivo.');
+    const pres = presentacionDe_(ctx, p, it.presentacionId, it.pesoUnidad);
+    const k = p.productoId + '|' + (pres.presentacionId || '');
+    if (usados[k]) fallo_('Producto repetido: ' + p.nombre + '.');
+    usados[k] = true;
+    return {
+      linea: i + 1, productoId: p.productoId, productoNombre: p.nombre, marca: p.marca, presentacionId: pres.presentacionId, presentacionNombre: pres.nombre, factor: pres.factor,
+      cantidad: numero_(it.cantidad, 'Cantidad de ' + p.nombre, { obligatorio: true, mayorQue: 0, decimales: 3, max: 1e6 })
+    };
+  });
 }
 
 function pedidoPara_(ctx, pedidoId, version) {

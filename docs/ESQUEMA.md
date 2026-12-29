@@ -1,4 +1,4 @@
-# Esquema de datos (versión 5)
+# Esquema de datos (versión 6)
 
 Generado con `npm run esquema`. La primera columna de cada hoja es su identificador.
 
@@ -78,9 +78,9 @@ Categorías y subcategorías (`padreId`, un nivel).
 
 ### Productos
 
-Maestro. `costo` y `precio` son por unidad base; vacío = pendiente de cargar. `kgPorUnidad` permite operar por pieza lo que se lleva por kg y al revés. `revisar` = motivo por el que falta validarlo. `codigoBarras` quedó de la 0.3.0: hoy se usa CodigosBarras.
+Maestro. `costo` y `precio` son por unidad base; vacío = pendiente de cargar. `kgPorUnidad` permite operar por pieza lo que se lleva por kg y al revés. `revisar` = motivo por el que falta validarlo. `codigoBarras` quedó de la 0.3.0: hoy se usa CodigosBarras. Las planillas anteriores a la 2.4.0 conservan `stockSeguridad`, `puntoReposicion` y `stockObjetivo`, sin uso: se calculan.
 
-`productoId` · `sku` · `nombre` · `descripcion` · `marca` · `categoriaId` · `unidadBase` · `costo` · `precio` · `stockMinimo` · `stockSeguridad` · `puntoReposicion` · `stockObjetivo` · `codigoBarras` · `ubicacion` · `estado` · `version` · `creadoEn` · `modificadoEn` · `kgPorUnidad` · `controlaVencimiento` · `revisar`
+`productoId` · `sku` · `nombre` · `descripcion` · `marca` · `categoriaId` · `unidadBase` · `costo` · `precio` · `stockMinimo` · `codigoBarras` · `ubicacion` · `estado` · `version` · `creadoEn` · `modificadoEn` · `kgPorUnidad` · `controlaVencimiento` · `revisar` · `proveedorId`
 
 ### CodigosBarras
 
@@ -120,9 +120,9 @@ Entradas y salidas de cada lote, con signo.
 
 ### Proveedores
 
-Proveedores registrados.
+Proveedores registrados. `diasEntrega`: días hábiles de reposición; vacío = el valor general.
 
-`proveedorId` · `nombre` · `cuit` · `telefono` · `email` · `direccion` · `observaciones` · `estado` · `version` · `creadoEn` · `modificadoEn`
+`proveedorId` · `nombre` · `cuit` · `telefono` · `email` · `direccion` · `observaciones` · `estado` · `version` · `creadoEn` · `modificadoEn` · `diasEntrega`
 
 ### MovProveedores
 

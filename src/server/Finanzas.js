@@ -238,7 +238,7 @@ function resumen_(ctx) {
     const alertas = activos.map((p) => {
       const s = ctx.db.porId('Stock', p.productoId);
       const stock = s ? s.cantidad : 0;
-      return { nombre: p.nombre, stock, situacion: situacionStock_(p, stock, s ? ctx.config.inventario.umbralGeneral : null) };
+      return { nombre: p.nombre, stock, situacion: situacionStock_(stock, reposicion_(ctx, p).punto) };
     });
     const conPrecio = {};
     ctx.db.filas('Presentaciones').forEach((x) => { if (x.precio !== null && x.estado === 'ACTIVO') conPrecio[x.productoId] = true; });
